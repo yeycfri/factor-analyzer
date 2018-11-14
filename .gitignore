@@ -93,3 +93,9 @@ ENV/
 .idea
 
 .DS_Store
+
+draft.ipynb
+
+basic-data/
+
+factor/

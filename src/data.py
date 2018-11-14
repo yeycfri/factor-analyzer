@@ -50,3 +50,7 @@ class LocalBasicData(object):
 
     def get_bench_rtn_between(self, dt1, dt2, benchmark):
         return self.bench_rtn.loc[dt1:dt2, benchmark]
+
+    def get_all_stk(self, dt):
+        dt = tool.check_trans_date(dt)
+        return list(self.start_end[(self.start_end.start <= dt) & (self.start_end.end > dt)].index)
