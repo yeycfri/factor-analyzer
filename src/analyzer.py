@@ -1,10 +1,12 @@
 # coding: utf-8
 
 import warnings
+from StringIO import StringIO
 
-import click
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import prettytable
 from scipy import stats
 
 import tool
@@ -45,7 +47,7 @@ class Analyzer(object):
 
         self.start_dt = self.factor.index[0] if self.start_dt is None else self.start_dt
         self.end_dt = self.factor.index[-1] if self.end_dt is None else self.end_dt
-        click.echo('Factor from %s to %s.' % (self.start_dt, self.end_dt))
+        print 'Factor from %s to %s.' % (self.start_dt, self.end_dt)
 
         self.start_dt = self.start_dt if self.bdata.start < self.start_dt else self.bdata.start
         self.end_dt = self.end_dt if self.bdata.end > self.end_dt else self.bdata.end
@@ -53,29 +55,100 @@ class Analyzer(object):
         self.result = dict()
 
     def analyze(self):
-        click.echo('analyze ...')
+        print 'analyze ...'
+
+        print ''
+        print '##############################################################################################'
+        print '#                                     1. Rtn properties                                      #'
+        print '##############################################################################################'
         st_dt = self.start_dt
         ed_dt = tool.get_trd_day_behind(self.end_dt)
         value = pd.DataFrame(index=tool.get_period_between(st_dt, ed_dt))
-        risk = pd.DataFrame(columns=['TotalRtn', 'AnnualRtn', 'Sharpe', 'Alpha', 'Beta',
-                                     'Information', 'Sortino', 'MaxDrawDown', 'from', 'to'])
 
-        for i in range(1, self.deciles + 1):
-            gname = '全A-%d' % i
-            self.result[gname] = self._calc_deciles_rtn(self.hold_interval, i, self.deciles, self.ascending)
-            click.echo('Done calc %d deciles.' % i)
-            value[gname] = self.result[gname].rtn.cumprod()
-            risk.loc[gname] = self._calc_risk_indicator(self.result[gname].rtn)
+        risk, rslt = self._calc_all_deciles_rtn(self.hold_interval, self.deciles, self.ascending)
 
-        value[self.benchmark] = self.bdata.get_bench_rtn_between(self.start_dt, self.end_dt, self.benchmark).cumprod()
+        value['A-1'] = rslt[1].rtn.cumprod()
+        brtn = self.bdata.get_bench_rtn_between(self.start_dt, self.end_dt, self.benchmark)
+        value[self.benchmark] = brtn.cumprod()
+        value['A-bench'] = ((1 / brtn + rslt[1].rtn) / 2).cumprod()
         value = value.shift(1)
         value.iloc[0] = 1
 
-        print 'Backtest from %s to %s.' % (self.start_dt, self.end_dt)
-        print risk
+        print 'Backtest from %s to %s.' % (st_dt, ed_dt)
 
-        risk.plot(kind='bar', grid=True, y=['AnnualRtn', 'Sharpe'], secondary_y=['Sharpe'])
-        value.plot(grid=True, figsize=[30, 10])
+        risk_to_print = pd.DataFrame(index=risk.index)
+        risk_to_print['TotalRtn'] = (risk.TotalRtn * 100).map('{:.2f}%'.format)
+        risk_to_print['AnnualRtn'] = (risk.AnnualRtn * 100).map('{:.2f}%'.format)
+        risk_to_print['Sharpe'] = risk.Sharpe.map('{:.3f}'.format)
+        risk_to_print['Alpha'] = risk.Alpha.map('{:.3f}'.format)
+        risk_to_print['Beta'] = risk.Beta.map('{:.3f}'.format)
+        risk_to_print['Information'] = risk.Information.map('{:.3f}'.format)
+        risk_to_print['Sortino'] = risk.Sortino.map('{:.3f}'.format)
+        risk_to_print['MaxDrawDown'] = (risk.MaxDrawDown * 100).map('{:.2f}%'.format)
+        risk_to_print['From'] = risk.from_
+        risk_to_print['To'] = risk.to
+        output = StringIO()
+        risk_to_print.to_csv(output)
+        output.seek(0)
+        pt = prettytable.from_csv(output, hrules=prettytable.ALL)
+        print pt
+
+        fig, axes = plt.subplots(ncols=2, nrows=1)
+        risk.plot(kind='bar', y=['TotalRtn'], ax=axes[0], grid=True, figsize=(16, 5))
+        risk.plot(kind='bar', y=['AnnualRtn', 'Sharpe'], ax=axes[1], grid=True, secondary_y=['Sharpe'])
+        plt.show()
+
+        fig, ax = plt.subplots()
+        value.plot(grid=True, figsize=[30, 10], ax=ax)
+        plt.show()
+
+        print ''
+        print '##############################################################################################'
+        print '#                                           2. IC                                            #'
+        print '##############################################################################################'
+        for i in [1, 20, 60]:
+            self.showIC(i, self._calc_rank_IC(i))
+
+        print ''
+        print '##############################################################################################'
+        print '#                                        3. Turnover                                         #'
+        print '##############################################################################################'
+        pt = prettytable.PrettyTable(header=False, hrules=prettytable.ALL)
+        fig, axes = plt.subplots(ncols=3, nrows=1)
+        for i, v in enumerate([1, 20, 60]):
+            t = self._calc_deciles_rtn(v, 1, self.deciles, self.ascending)
+            t['date'] = t.index
+            t.plot(kind='scatter', grid=True, ax=axes[i], x=['date'], y=['turnover'], figsize=(16, 5))
+
+            pt.add_column(0, ['Interval', 'Turnover Mean', 'Turnover No 0 Mean'], align='l')
+            pt.add_column(1, [v, t.turnover.mean(), t[t.turnover != 0].turnover.mean()], align='r')
+        plt.show()
+        print pt
+
+    @staticmethod
+    def showIC(interval, df, figsize=(16, 5)):
+        ic = df.IC
+        pv = df.pValue
+        df['IC-MA20'] = df.IC.rolling(20).mean()
+
+        fig, ax = plt.subplots()
+        df.plot(kind='line', y=['IC', 'IC-MA20'], ax=ax, grid=True, figsize=figsize)
+        plt.show()
+
+        pt = prettytable.PrettyTable(['Field1', 'Value1', 'Field2', 'Value2'], hrules=prettytable.ALL)
+        pt.add_row(['IC Mean', ic.mean(), 'P-Value Mean', pv.mean()])
+        pt.add_row(['IC Abs Mean', ic.abs().mean(), 'P-Value < 0.005', 1. * pv[pv < 0.005].count() / pv.count()])
+        pt.add_row(['IC Std', ic.std(), 'P-Value > 0.005', 1. * pv[pv > 0.005].count() / pv.count()])
+        pt.add_row(['IC > 0', 1. * ic[ic > 0].count() / ic.count(), '', ''])
+        pt.add_row(['IC < 0', 1. * ic[ic < 0].count() / ic.count(), '', ''])
+        pt.align['Field1'] = 'l'
+        pt.align['Value1'] = 'r'
+        pt.align['Field2'] = 'l'
+        pt.align['Value2'] = 'r'
+        pt.float_format = '.3'
+
+        print 'IC interval %d from %s to %s, %d periods.' % (interval, df.index[0].date(), df.index[-1].date(), len(df))
+        print pt
 
     def _deciles_stks(self, dt, i_deciles, deciles, ascending):
         stks = self.bdata.get_stk_pool(dt, True)
@@ -108,6 +181,34 @@ class Analyzer(object):
             df.loc[dt, 'turnover'] = self._calc_turnover(old_pstn, pstn)
 
         return df
+
+    def _calc_all_deciles_rtn(self, interval=20, deciles=10, ascending=True):
+        dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval=interval)
+        rslt = dict()
+        for i in range(1, deciles + 1):
+            rslt[i] = pd.DataFrame(np.nan, index=tool.get_period_between(self.start_dt, self.end_dt),
+                                   columns=['rtn', 'num'])
+
+        for dt in dt_range:
+            dt2 = tool.get_relative_day(dt, interval - 1, cut_to_today=True)
+            all_stks = self.bdata.get_stk_pool(dt, True)
+            dt_factor = self.factor.loc[dt, all_stks].dropna().sort_values(ascending=ascending)
+            s = len(dt_factor) / deciles
+            for i in range(1, deciles + 1):
+                stks = list(dt_factor[s * (i - 1):s * i].index)
+                rtn = self.bdata.get_stks_rtn_between(dt, dt2, stks)
+                cumrtn = rtn.cumprod().mean(axis=1)
+                daily_rtn = cumrtn / cumrtn.shift(1)
+                daily_rtn[0] = cumrtn[0]
+
+                rslt[i].loc[dt:dt2, 'rtn'] = daily_rtn
+                rslt[i].loc[dt:dt2, 'num'] = len(stks)
+
+        risk = pd.DataFrame(columns=['TotalRtn', 'AnnualRtn', 'Sharpe', 'Alpha', 'Beta',
+                                     'Information', 'Sortino', 'MaxDrawDown', 'from_', 'to'])
+        for i in range(1, deciles + 1):
+            risk.loc[i] = self._calc_risk_indicator(rslt[i].rtn)
+        return risk, rslt
 
     def _calc_risk_indicator(self, rtn):
         brtn = self.bdata.get_bench_rtn_between(rtn.index[0], rtn.index[-1], self.benchmark)
