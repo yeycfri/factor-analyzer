@@ -12,4 +12,12 @@ git pull http://172.16.5.77/yaochengye/factor-analyzer.git
 
 # Usage
 
-jupyter notebook 运行 report.ipynb，run all cells
+- jupyter notebook run report.ipynb
+- edit cfg
+- run all cells
+
+# Factor CSV Format
+
+- columns = 股票列表
+- index = 交易日序列
+- 含义为：某只股票在某个交易日对应的因子值
