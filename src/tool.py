@@ -65,7 +65,10 @@ def get_relative_day(dt, offset, cut_to_today=False):
     if dt not in TRD_DAYS:
         return None
     i = TRD_DAYS.index(dt)
-    odt = TRD_DAYS[i + offset]
+    if i + offset >= len(TRD_DAYS):
+        odt = TRD_DAYS[-1]
+    else:
+        odt = TRD_DAYS[i + offset]
 
     if cut_to_today and odt >= TODAY:
         return TODAY
@@ -104,3 +107,28 @@ def remove_xsh(code):
     if len(code) != 11:
         raise ValueError("Invalid Stock Code")
     return code[-5:]
+
+
+def bar_annote(ax, float_format):
+    for rect in ax.patches:
+        # Get X and Y placement of label from rect.
+        y_value = rect.get_height()
+        x_value = rect.get_x() + rect.get_width() / 2
+
+        # Number of points between bar and label. Change to your liking.
+        space = 1
+        # Vertical alignment for positive values
+        va = 'bottom'
+
+        # If value of bar is negative: Place label below bar
+        if y_value < 0:
+            # Invert space to place label below
+            space *= -1
+            # Vertically align label at top
+            va = 'top'
+
+        # Use Y value as label and format number with one decimal place
+        label = float_format % y_value
+
+        # Create annotation
+        ax.annotate(label, (x_value, y_value), xytext=(0, space), textcoords="offset points", ha='center', va=va)

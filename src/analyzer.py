@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import prettytable
+import seaborn as sns
 from scipy import stats
 
 import tool
@@ -55,8 +56,6 @@ class Analyzer(object):
         self.result = dict()
 
     def analyze(self):
-        print 'analyze ...'
-
         print ''
         print '##############################################################################################'
         print '#                                     1. Rtn properties                                      #'
@@ -67,10 +66,10 @@ class Analyzer(object):
 
         risk, rslt = self._calc_all_deciles_rtn(self.hold_interval, self.deciles, self.ascending)
 
-        value['A-1'] = rslt[1].rtn.cumprod()
+        value['Top'] = rslt[1].rtn.cumprod()
         brtn = self.bdata.get_bench_rtn_between(self.start_dt, self.end_dt, self.benchmark)
         value[self.benchmark] = brtn.cumprod()
-        value['A-bench'] = ((1 / brtn + rslt[1].rtn) / 2).cumprod()
+        value['Top-benchmark'] = ((1 / brtn + rslt[1].rtn) / 2).cumprod()
         value = value.shift(1)
         value.iloc[0] = 1
 
@@ -93,13 +92,14 @@ class Analyzer(object):
         pt = prettytable.from_csv(output, hrules=prettytable.ALL)
         print pt
 
-        fig, axes = plt.subplots(ncols=2, nrows=1)
-        risk.plot(kind='bar', y=['TotalRtn'], ax=axes[0], grid=True, figsize=(16, 5))
-        risk.plot(kind='bar', y=['AnnualRtn', 'Sharpe'], ax=axes[1], grid=True, secondary_y=['Sharpe'])
+        fig, axes = plt.subplots(ncols=2, nrows=1, figsize=(16, 5))
+        risk.plot(kind='bar', y=['TotalRtn'], ax=axes[0], grid=True, rot=0)
+        risk.plot(kind='bar', y=['AnnualRtn', 'Sharpe'], ax=axes[1], grid=True, secondary_y=['Sharpe'], rot=0)
         plt.show()
 
         fig, ax = plt.subplots()
         value.plot(grid=True, figsize=[30, 10], ax=ax)
+        ax.set_ylabel('net value', fontsize=15)
         plt.show()
 
         print ''
@@ -107,23 +107,73 @@ class Analyzer(object):
         print '#                                           2. IC                                            #'
         print '##############################################################################################'
         for i in [1, 20, 60]:
-            self.showIC(i, self._calc_rank_IC(i))
+            self.showIC(i, self._calc_rank_IC(hold=i))
 
         print ''
         print '##############################################################################################'
         print '#                                        3. Turnover                                         #'
         print '##############################################################################################'
         pt = prettytable.PrettyTable(header=False, hrules=prettytable.ALL)
-        fig, axes = plt.subplots(ncols=3, nrows=1)
+        fig, axes = plt.subplots(ncols=3, nrows=1, figsize=(16, 5))
         for i, v in enumerate([1, 20, 60]):
             t = self._calc_deciles_rtn(v, 1, self.deciles, self.ascending)
             t['date'] = t.index
-            t.plot(kind='scatter', grid=True, ax=axes[i], x=['date'], y=['turnover'], figsize=(16, 5))
+            t.plot(kind='scatter', grid=True, ax=axes[i], x=['date'], y=['turnover'])
 
             pt.add_column(0, ['Interval', 'Turnover Mean', 'Turnover No 0 Mean'], align='l')
             pt.add_column(1, [v, t.turnover.mean(), t[t.turnover != 0].turnover.mean()], align='r')
         plt.show()
         print pt
+
+        print ''
+        print '##############################################################################################'
+        print '#                                     4. IC Scale Weaken                                     #'
+        print '##############################################################################################'
+        print u'按市值从小到大分组，计算1日IC'
+        mkt_cap_ic = self._scale_weaken()
+        pic = pd.DataFrame(index=mkt_cap_ic.columns)
+        pic['IC Mean'] = mkt_cap_ic.mean()
+        pic['IC Std'] = mkt_cap_ic.std()
+        pic['IC > 0'] = mkt_cap_ic[mkt_cap_ic > 0].count() / np.float64(len(mkt_cap_ic))
+        self.show_groups_IC('mkt_cap', pic)
+
+        print ''
+        print '##############################################################################################'
+        print '#                                      5. IC Time Weaken                                     #'
+        print '##############################################################################################'
+        delay = range(10)
+        hold = [1, 5, 10, 20, 30, 40, 50, 60]
+        time_ic = self._time_weaken(delay, hold)
+
+        print '0-delay, test hold'
+        delay0 = pd.DataFrame(np.nan, index=hold, columns=['IC Mean', 'IC Std', 'IC > 0'])
+        for i in hold:
+            tmp = time_ic[0][i]['IC']
+            delay0.at[i, 'IC Mean'] = tmp.mean()
+            delay0.at[i, 'IC Std'] = tmp.std()
+            delay0.at[i, 'IC > 0'] = tmp[tmp > 0].count() / np.float64(len(tmp))
+        self.show_groups_IC('hold', delay0)
+
+        print '10-hold, test delay'
+        hold10 = pd.DataFrame(np.nan, index=delay, columns=['IC Mean', 'IC Std', 'IC > 0'])
+        for i in delay:
+            tmp = time_ic[i][10]['IC']
+            hold10.at[i, 'IC Mean'] = tmp.mean()
+            hold10.at[i, 'IC Std'] = tmp.std()
+            hold10.at[i, 'IC > 0'] = tmp[tmp > 0].count() / np.float64(len(tmp))
+        self.show_groups_IC('delay', hold10)
+
+        # delay-hold heatmap
+        ic_mean = pd.DataFrame(np.nan, index=delay, columns=hold)
+        for i in delay:
+            for j in hold:
+                ic_mean.at[i, j] = time_ic[i][j]['IC'].mean()
+        fig, ax = plt.subplots(figsize=(17, 7))
+        sns.heatmap(ic_mean, annot=True, fmt='.4f', ax=ax)
+        ax.set_ylabel('delay', fontsize=18)
+        ax.set_xlabel('hold', fontsize=18)
+        ax.set_title('delay-hold IC mean heatmap', fontsize=18)
+        plt.show()
 
     @staticmethod
     def showIC(interval, df, figsize=(16, 5)):
@@ -149,6 +199,24 @@ class Analyzer(object):
 
         print 'IC interval %d from %s to %s, %d periods.' % (interval, df.index[0].date(), df.index[-1].date(), len(df))
         print pt
+
+    @staticmethod
+    def show_groups_IC(group_name, df, figsize=(16, 5)):
+        fig, axes = plt.subplots(ncols=3, nrows=1, figsize=figsize)
+
+        ax1 = df.plot(kind='bar', grid=True, ax=axes[0], y=['IC Mean'], rot=0, title='IC Mean', legend=False)
+        ax2 = df.plot(kind='bar', grid=True, ax=axes[1], y=['IC Std'], rot=0, title='IC Std', legend=False)
+        ax3 = df.plot(kind='bar', grid=True, ax=axes[2], y=['IC > 0'], rot=0, title='IC > 0', legend=False)
+        tool.bar_annote(ax1, '%.3f')
+        tool.bar_annote(ax2, '%.3f')
+        tool.bar_annote(ax3, '%.3f')
+
+        fig.suptitle('<%s> IC Properties' % group_name, fontsize=20)
+        ax1.set_xlabel(group_name, fontsize=15)
+        ax2.set_xlabel(group_name, fontsize=15)
+        ax3.set_xlabel(group_name, fontsize=15)
+
+        plt.show()
 
     def _deciles_stks(self, dt, i_deciles, deciles, ascending):
         stks = self.bdata.get_stk_pool(dt, True)
@@ -289,15 +357,45 @@ class Analyzer(object):
             c[i] = float(self.factor.loc[i].count()) / len(self.bdata.get_all_stk(i))
         return c
 
-    def _calc_rank_IC(self, interval=1):
-        dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval=interval)
+    def _calc_rank_IC(self, hold=1, delay=0):
+        dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval=hold + delay)
         df = pd.DataFrame(np.nan, index=dt_range, columns=['IC', 'pValue'])
 
         for dt in dt_range:
-            factor = self.factor.loc[dt].dropna()
+            stks = self.bdata.get_stk_pool(dt)
+            factor = self.factor.loc[dt, stks].dropna()
             stks = list(factor.index)
-            dt2 = tool.get_relative_day(dt, interval - 1, True)
-            rtn = self.bdata.get_stks_rtn_between(dt, dt2, stks).prod()
+            dt1 = tool.get_relative_day(dt, delay, True)
+            dt2 = tool.get_relative_day(dt1, hold - 1, True)
+            rtn = self.bdata.get_stks_rtn_between(dt1, dt2, stks).prod()
             df.loc[dt] = stats.spearmanr(rtn, factor, nan_policy='raise')
 
         return df
+
+    def _scale_weaken(self, deciles=5):
+        """"Ascending sort by market cap, divide to groups"""
+
+        dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval=1)
+        df = pd.DataFrame(np.nan, index=dt_range, columns=range(1, deciles + 1))
+
+        for dt in dt_range:
+            stks = self.bdata.get_stk_pool(dt)
+            factor = self.factor.loc[dt, stks].dropna()
+            stks = list(factor.index)
+            mkt_cap = self.bdata.get_stks_mkt_cap(dt, stks).dropna().sort_values(ascending=True)
+            s = mkt_cap.size / deciles
+            for i in range(1, deciles + 1):
+                stocks = list(mkt_cap[s * (i - 1):s * i].index)
+                rtn = self.bdata.get_stks_rtn(dt, stocks)
+                df.at[dt, i], _ = stats.spearmanr(rtn, factor[stocks], nan_policy='raise')
+
+        return df
+
+    def _time_weaken(self, delay, hold):
+        ic = dict()
+        for i in delay:
+            ic[i] = dict()
+            for j in hold:
+                ic[i][j] = self._calc_rank_IC(hold=j, delay=i)
+
+        return ic

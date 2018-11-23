@@ -19,6 +19,7 @@ class LocalBasicData(object):
         self.start_end = pd.read_csv(data_dir + 'start_end.csv', index_col=0, parse_dates=[2, 3])
         self.is_st = pd.read_csv(data_dir + 'is_st.csv', index_col=0, parse_dates=True)
         self.paused = pd.read_csv(data_dir + 'paused.csv', index_col=0, parse_dates=True)
+        self.mkt_cap = pd.read_csv(data_dir + 'mkt_cap.csv', index_col=0, parse_dates=True)
         self.benchmark = pd.read_csv(data_dir + 'benchmark/close.csv', index_col=0, parse_dates=True)
 
         self.rtn = (self.close.shift(-1) / self.close)[:-1]
@@ -44,6 +45,9 @@ class LocalBasicData(object):
 
     def get_stks_rtn(self, dt, stks):
         return self.rtn.loc[dt, stks]
+
+    def get_stks_mkt_cap(self, dt, stks):
+        return self.mkt_cap.loc[dt, stks]
 
     def get_stks_rtn_between(self, dt1, dt2, stks):
         return self.rtn.loc[dt1:dt2, stks]
