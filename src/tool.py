@@ -109,7 +109,7 @@ def remove_xsh(code):
     return code[-5:]
 
 
-def bar_annote(ax, float_format):
+def bar_annotate(ax, float_format):
     for rect in ax.patches:
         # Get X and Y placement of label from rect.
         y_value = rect.get_height()
@@ -132,3 +132,28 @@ def bar_annote(ax, float_format):
 
         # Create annotation
         ax.annotate(label, (x_value, y_value), xytext=(0, space), textcoords="offset points", ha='center', va=va)
+
+
+def barh_annotate(ax, float_format):
+    for rect in ax.patches:
+        # Get X and Y placement of label from rect.
+        x_value = rect.get_width()
+        y_value = rect.get_y() + rect.get_height() / 2
+
+        # Number of points between bar and label. Change to your liking.
+        space = 1
+        # Vertical alignment for positive values
+        ha = 'left'
+
+        # If value of bar is negative: Place label left of bar
+        if x_value < 0:
+            # Invert space to place label to the left
+            space *= -1
+            # Horizontally align label at right
+            ha = 'right'
+
+        # Use X value as label and format number with one decimal place
+        label = float_format % x_value
+
+        # Create annotation
+        ax.annotate(label, (x_value, y_value), xytext=(space, 0), textcoords="offset points", va='center', ha=ha)

@@ -5,13 +5,16 @@ import datetime
 import click
 import numpy as np
 import pandas as pd
+from sqlalchemy import create_engine
 
 import tool
 
 
 class LocalBasicData(object):
-    def __init__(self, data_dir):
+    def __init__(self, data_dir, db_config):
         click.echo('Loading basic data from %s' % data_dir)
+        self.engine = create_engine(
+            "mysql+mysqldb://%(user)s:%(passwd)s@%(host)s:%(port)s/%(db)s?charset=%(charset)s" % db_config, echo=False)
 
         self.close = pd.read_csv(data_dir + 'close-post.csv', index_col=0, parse_dates=True)
         # self.volume = pd.read_csv(data_dir + 'volume-post.csv', index_col=0, parse_dates=True)
@@ -21,6 +24,7 @@ class LocalBasicData(object):
         self.paused = pd.read_csv(data_dir + 'paused.csv', index_col=0, parse_dates=True)
         self.mkt_cap = pd.read_csv(data_dir + 'mkt_cap.csv', index_col=0, parse_dates=True)
         self.benchmark = pd.read_csv(data_dir + 'benchmark/close.csv', index_col=0, parse_dates=True)
+        self.zjw_info = pd.read_csv(data_dir + 'zjw-info.csv', index_col=0, parse_dates=['start_date'])
 
         self.rtn = (self.close.shift(-1) / self.close)[:-1]
         self.bench_rtn = (self.benchmark.shift(-1) / self.benchmark)[:-1]
@@ -58,3 +62,8 @@ class LocalBasicData(object):
     def get_all_stk(self, dt):
         dt = tool.check_trans_date(dt)
         return list(self.start_end[(self.start_end.start <= dt) & (self.start_end.end > dt)].index)
+
+    def get_ind_stk(self, dt, ind_type='zjw'):
+        return pd.read_sql(
+            "SELECT `ind_code`, `code` FROM yaochengye.jq_stock_industry WHERE `date` = %s AND `ind_type` = %s;",
+            self.engine, index_col=['ind_code'], params=(dt, ind_type))

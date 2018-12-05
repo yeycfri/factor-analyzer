@@ -1,5 +1,7 @@
 # coding: utf-8
 
+import os
+import re
 import warnings
 from StringIO import StringIO
 
@@ -33,6 +35,7 @@ class Analyzer(object):
         if not isinstance(basic_data, LocalBasicData):
             raise TypeError('Basic Data Impl Error.')
         self.bdata = basic_data
+        self.style = self.read_style()
 
         self.factor_name = kwargs.get('factor_name', self.cfg['factor_name'])
         self.factor_path = kwargs.get('factor_path', self.cfg['factor_path'])
@@ -55,7 +58,20 @@ class Analyzer(object):
 
         self.result = dict()
 
+    def read_style(self):
+        fs = os.listdir('style')
+        p = re.compile('style-.*\.csv')
+        style = dict()
+        for f in fs:
+            if p.match(f):
+                style_name = f[6:-4]
+                style[style_name] = pd.read_csv('style/%s' % f, parse_dates=['begin', 'end'], encoding='utf-8')
+        return style
+
     def analyze(self):
+        plt.rcParams['font.sans-serif'] = ['SimHei']
+        plt.rcParams['axes.unicode_minus'] = False
+
         print ''
         print '##############################################################################################'
         print '#                                     1. Rtn properties                                      #'
@@ -97,9 +113,9 @@ class Analyzer(object):
         risk.plot(kind='bar', y=['AnnualRtn', 'Sharpe'], ax=axes[1], grid=True, secondary_y=['Sharpe'], rot=0)
         plt.show()
 
-        fig, ax = plt.subplots()
-        value.plot(grid=True, figsize=[30, 10], ax=ax)
-        ax.set_ylabel('net value', fontsize=15)
+        fig, axes = plt.subplots()
+        value.plot(grid=True, figsize=[30, 10], ax=axes)
+        axes.set_ylabel('net value', fontsize=15)
         plt.show()
 
         print ''
@@ -168,12 +184,80 @@ class Analyzer(object):
         for i in delay:
             for j in hold:
                 ic_mean.at[i, j] = time_ic[i][j]['IC'].mean()
-        fig, ax = plt.subplots(figsize=(17, 7))
-        sns.heatmap(ic_mean, annot=True, fmt='.4f', ax=ax)
-        ax.set_ylabel('delay', fontsize=18)
-        ax.set_xlabel('hold', fontsize=18)
-        ax.set_title('delay-hold IC mean heatmap', fontsize=18)
+        fig, axes = plt.subplots(figsize=(17, 7))
+        sns.heatmap(ic_mean, annot=True, fmt='.4f', ax=axes)
+        axes.set_ylabel('delay', fontsize=18)
+        axes.set_xlabel('hold', fontsize=18)
+        axes.set_title('delay-hold IC mean heatmap', fontsize=18)
         plt.show()
+
+        print ''
+        print '##############################################################################################'
+        print '#                                        6. Style IC                                         #'
+        print '##############################################################################################'
+        ic = time_ic[0][1]
+        for style in self.style:
+            colorset = ['blue', 'green', 'black', 'purple', 'orange', 'red']
+            s = self.style[style]
+            sic = dict()
+            sidx = dict()
+            for sname in set(s['style']):
+                sic[sname] = pd.Series()
+                sidx[sname] = []
+
+            df = pd.DataFrame({'IC Mean': np.nan, 'IC > 0': np.nan, 'IC Std': np.nan, 'style': ''},
+                              index=s.apply(lambda x: '%s~%s-%s' % (x.begin.date(), x.end.date(), x.style), axis=1))
+
+            for i in s.index:
+                tmpic = ic[s.at[i, 'begin']:s.at[i, 'end']]['IC']
+
+                sname = s.at[i, 'style']
+                sic[sname] = sic[sname].append(tmpic)
+                sidx[sname].append(i)
+
+                index = '%s~%s-%s' % (s.at[i, 'begin'].date(), s.at[i, 'end'].date(), s.at[i, 'style'])
+                df.at[index, 'IC Mean'] = tmpic.mean()
+                df.at[index, 'IC > 0'] = tmpic[tmpic > 0].count() / np.float64(tmpic.size)
+                df.at[index, 'IC Std'] = tmpic.std()
+                df.at[index, 'style'] = s.at[i, 'style']
+
+            fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(14, 6), sharey=True)
+            ax1 = df.plot(kind='barh', y=['IC Mean'], grid=True, ax=axes[0], legend=False, title='IC Mean', fontsize=12)
+            ax2 = df.plot(kind='barh', y=['IC > 0'], grid=True, ax=axes[1], legend=False, title='IC > 0')
+            for k, v in sidx.iteritems():
+                c = colorset.pop(0)
+                for i in v:
+                    ax1.patches[i].set_color(c)
+                    ax2.patches[i].set_color(c)
+            tool.barh_annotate(ax1, '%.3f')
+            tool.barh_annotate(ax2, '%.3f')
+            fig.suptitle('<%s> Style IC' % style, fontsize=20)
+            plt.show()
+
+            pt = prettytable.PrettyTable(['Style', 'IC Mean', 'IC Std', 'IC > 0'])
+            for s in sic:
+                ix = sic[s]
+                pt.add_row([s, ix.mean(), ix.std(), ix[ix > 0].count() / np.float64(ix.size)])
+            pt.float_format = '.4'
+            print pt
+
+            print ''
+            print '##############################################################################################'
+            print '#                                       7. Industry IC                                       #'
+            print '##############################################################################################'
+            ind_ic = self._calc_industry_rank_IC()
+            tmp = pd.DataFrame(np.nan, index=ind_ic.columns, columns=['IC Mean', 'IC Std', 'IC > 0'])
+            tmp['IC Mean'] = ind_ic.mean(skipna=True)
+            tmp['IC Std'] = ind_ic.std(skipna=True)
+            tmp['IC > 0'] = ind_ic[ind_ic > 0].count() / ind_ic.count()
+            tmp['ind_code'] = tmp.index
+            tmp['ind_name'] = self.bdata.zjw_info['name']
+            tmp['ind'] = tmp.apply(lambda x: '%s-%s' % (x.ind_code, x.ind_name), axis=1)
+            tmp.set_index('ind', inplace=True)
+            self.show_groups_IC('zjw industry ascending', tmp.sort_values('IC Mean', ascending=True)[:10],
+                                horizontal=True, figsize=(20, 8))
+            self.show_groups_IC('zjw industry descending', tmp.sort_values('IC Mean', ascending=False)[:10],
+                                horizontal=True, figsize=(20, 8))
 
     @staticmethod
     def showIC(interval, df, figsize=(16, 5)):
@@ -201,15 +285,26 @@ class Analyzer(object):
         print pt
 
     @staticmethod
-    def show_groups_IC(group_name, df, figsize=(16, 5)):
-        fig, axes = plt.subplots(ncols=3, nrows=1, figsize=figsize)
-
-        ax1 = df.plot(kind='bar', grid=True, ax=axes[0], y=['IC Mean'], rot=0, title='IC Mean', legend=False)
-        ax2 = df.plot(kind='bar', grid=True, ax=axes[1], y=['IC Std'], rot=0, title='IC Std', legend=False)
-        ax3 = df.plot(kind='bar', grid=True, ax=axes[2], y=['IC > 0'], rot=0, title='IC > 0', legend=False)
-        tool.bar_annote(ax1, '%.3f')
-        tool.bar_annote(ax2, '%.3f')
-        tool.bar_annote(ax3, '%.3f')
+    def show_groups_IC(group_name, df, figsize=(16, 5), rot=0, horizontal=False, fontsize=15):
+        if horizontal:
+            fig, axes = plt.subplots(ncols=3, nrows=1, figsize=figsize, sharey=True)
+            ax1 = df.plot(kind='barh', grid=True, ax=axes[0], y=['IC Mean'], rot=rot, title='IC Mean', legend=False,
+                          fontsize=fontsize)
+            ax2 = df.plot(kind='barh', grid=True, ax=axes[1], y=['IC Std'], rot=rot, title='IC Std', legend=False,
+                          fontsize=fontsize)
+            ax3 = df.plot(kind='barh', grid=True, ax=axes[2], y=['IC > 0'], rot=rot, title='IC > 0', legend=False,
+                          fontsize=fontsize)
+            tool.barh_annotate(ax1, '%.3f')
+            tool.barh_annotate(ax2, '%.3f')
+            tool.barh_annotate(ax3, '%.3f')
+        else:
+            fig, axes = plt.subplots(ncols=3, nrows=1, figsize=figsize)
+            ax1 = df.plot(kind='bar', grid=True, ax=axes[0], y=['IC Mean'], rot=rot, title='IC Mean', legend=False)
+            ax2 = df.plot(kind='bar', grid=True, ax=axes[1], y=['IC Std'], rot=rot, title='IC Std', legend=False)
+            ax3 = df.plot(kind='bar', grid=True, ax=axes[2], y=['IC > 0'], rot=rot, title='IC > 0', legend=False)
+            tool.bar_annotate(ax1, '%.3f')
+            tool.bar_annotate(ax2, '%.3f')
+            tool.bar_annotate(ax3, '%.3f')
 
         fig.suptitle('<%s> IC Properties' % group_name, fontsize=20)
         ax1.set_xlabel(group_name, fontsize=15)
@@ -399,3 +494,22 @@ class Analyzer(object):
                 ic[i][j] = self._calc_rank_IC(hold=j, delay=i)
 
         return ic
+
+    def _calc_industry_rank_IC(self):
+        dt_range = tool.get_period_between(self.start_dt, self.end_dt)
+        df = pd.DataFrame(np.nan, index=dt_range, columns=self.bdata.zjw_info.index)
+
+        for dt in dt_range:
+            stks = self.bdata.get_stk_pool(dt)
+            factor = self.factor.loc[dt, stks].dropna()
+            stks = set(factor.index)
+            rtn = self.bdata.get_stks_rtn(dt, stks)
+
+            ind_stk = self.bdata.get_ind_stk(dt)
+            for ind in set(ind_stk.index):
+                istks = stks & set(ind_stk.loc[ind].code)
+                if len(istks) < 10:
+                    continue
+                df.at[dt, ind], _ = stats.spearmanr(rtn[istks], factor[istks], nan_policy='raise')
+
+        return df
