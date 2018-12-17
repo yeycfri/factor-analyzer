@@ -1,18 +1,22 @@
 # Factor Analyzer
 
+# Update
+- 2018-12-14 16:19 报告内容重新组织，style数据更新
+
 # Install
 
 ```bash
-git pull http://172.16.5.77/yaochengye/factor-analyzer.git
+git clone http://172.16.5.77/yaochengye/factor-analyzer.git
 ```
 
-## Basic data
+## basic-data / factor / style
 
-基础数据在 \\myfile\Quants\factor-analyzer，复制到本地git目录下
+在 \\\myfile\Quants\factor-analyzer，将上面三个文件夹复制到本地git目录下
 
 # Usage
 
-- jupyter notebook run report.ipynb
+- jupyter notebook 
+- open report.ipynb
 - edit cfg
 - run all cells
 
@@ -20,7 +24,7 @@ git pull http://172.16.5.77/yaochengye/factor-analyzer.git
 
 - columns = 股票列表
 - index = 交易日序列
-- 含义为：某只股票在某个交易日对应的因子值
+- 含义为：某只股票在某个交易日 *开盘前* 对应的因子值，注意避免未来函数
 
 # Style CSV Format
 

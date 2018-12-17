@@ -1,5 +1,6 @@
 # coding: utf-8
 
+import datetime
 import os
 import re
 import warnings
@@ -74,8 +75,65 @@ class Analyzer(object):
 
         print ''
         print '##############################################################################################'
-        print '#                                     1. Rtn properties                                      #'
+        print '#                                     1. 统计性质                                             #'
         print '##############################################################################################'
+        print ''
+        print '---------------------------- a. 因子分布和正态转换 ---------------------------------------------'
+        print '选取截面为 %s' % self.factor.index[-1].date()
+        raw = self.factor.iloc[-1]
+        t1 = np.log10(raw)
+        t2 = np.sqrt(raw)
+        t3 = 1. / raw
+
+        fig, axes = plt.subplots(nrows=2, ncols=2, figsize=(16, 10))
+
+        raw.dropna().plot(kind='kde', ax=axes[0][0], title='raw: skew: %.2f, kurt: %.2f' % (raw.skew(), raw.kurt()))
+        raw.dropna().plot(kind='hist', density=True, grid=True, ax=axes[0][0])
+
+        t1.dropna().plot(kind='kde', ax=axes[0][1], title='log(x): skew: %.2f, kurt: %.2f' % (t1.skew(), t1.kurt()))
+        t1.dropna().plot(kind='hist', density=True, grid=True, ax=axes[0][1])
+
+        t2.dropna().plot(kind='kde', ax=axes[1][0], title='sqrt(x): skew: %.2f, kurt: %.2f' % (t2.skew(), t2.kurt()))
+        t2.dropna().plot(kind='hist', density=True, grid=True, ax=axes[1][0])
+
+        t3.dropna().plot(kind='kde', ax=axes[1][1], title='1/x: skew: %.2f, kurt: %.2f' % (t3.skew(), t3.kurt()))
+        t3.dropna().plot(kind='hist', density=True, grid=True, ax=axes[1][1])
+
+        plt.show()
+
+        output = StringIO()
+        raw.describe().to_csv(output)
+        output.seek(0)
+        pt = prettytable.from_csv(output, hrules=prettytable.ALL)
+        print pt
+
+        print ''
+        print '---------------------------- b. 因子覆盖率 ---------------------------------------------'
+        c = self._calc_facotr_coverage()
+        fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(16, 5))
+        c.index.name = None
+        c.plot(kind='area', grid=True, ax=axes[0],
+               xticks=[datetime.date(y, 1, 1) for y in range(c.index[0].date().year, c.index[-1].date().year + 2)])
+        ax = c.plot(kind='hist', grid=True, ax=axes[1])
+        tool.bar_annotate(ax, '%d')
+        plt.show()
+
+        output = StringIO()
+        c.describe().to_csv(output)
+        output.seek(0)
+        pt = prettytable.from_csv(output, hrules=prettytable.ALL)
+        print pt
+
+        print ''
+        print '---------------------------- c. 因子自相关性 ---------------------------------------------'
+        self.showIC(1, self._calc_self_correlation(1))
+
+        print ''
+        print '##############################################################################################'
+        print '#                                     2. Alpha                                               #'
+        print '##############################################################################################'
+        print ''
+        print '---------------------------- a. 分位测试 ---------------------------------------------'
         st_dt = self.start_dt
         ed_dt = tool.get_trd_day_behind(self.end_dt)
         value = pd.DataFrame(index=tool.get_period_between(st_dt, ed_dt))
@@ -119,9 +177,7 @@ class Analyzer(object):
         plt.show()
 
         print ''
-        print '##############################################################################################'
-        print '#                                           2. IC                                            #'
-        print '##############################################################################################'
+        print '---------------------------- b. IC测试 ---------------------------------------------'
         for i in [1, 20, 60]:
             self.showIC(i, self._calc_rank_IC(hold=i))
 
@@ -143,20 +199,10 @@ class Analyzer(object):
 
         print ''
         print '##############################################################################################'
-        print '#                                     4. IC Scale Weaken                                     #'
+        print '#                                     4. 因子衰减分析                                         #'
         print '##############################################################################################'
-        print u'按市值从小到大分组，计算1日IC'
-        mkt_cap_ic = self._scale_weaken()
-        pic = pd.DataFrame(index=mkt_cap_ic.columns)
-        pic['IC Mean'] = mkt_cap_ic.mean()
-        pic['IC Std'] = mkt_cap_ic.std()
-        pic['IC > 0'] = mkt_cap_ic[mkt_cap_ic > 0].count() / np.float64(len(mkt_cap_ic))
-        self.show_groups_IC('mkt_cap', pic)
-
         print ''
-        print '##############################################################################################'
-        print '#                                      5. IC Time Weaken                                     #'
-        print '##############################################################################################'
+        print '---------------------------- a. 时间衰减 ---------------------------------------------'
         delay = range(10)
         hold = [1, 5, 10, 20, 30, 40, 50, 60]
         time_ic = self._time_weaken(delay, hold)
@@ -192,8 +238,34 @@ class Analyzer(object):
         plt.show()
 
         print ''
+        print '---------------------------- b. 规模衰减 ---------------------------------------------'
+        print u'按市值从小到大分组，计算1日IC'
+        mkt_cap_ic = self._scale_weaken()
+        pic = pd.DataFrame(index=mkt_cap_ic.columns)
+        pic['IC Mean'] = mkt_cap_ic.mean()
+        pic['IC Std'] = mkt_cap_ic.std()
+        pic['IC > 0'] = mkt_cap_ic[mkt_cap_ic > 0].count() / np.float64(len(mkt_cap_ic))
+        self.show_groups_IC('mkt_cap', pic)
+
+        print ''
+        print '---------------------------- c. 行业分析 ---------------------------------------------'
+        ind_ic = self._calc_industry_rank_IC()
+        tmp = pd.DataFrame(np.nan, index=ind_ic.columns, columns=['IC Mean', 'IC Std', 'IC > 0'])
+        tmp['IC Mean'] = ind_ic.mean(skipna=True)
+        tmp['IC Std'] = ind_ic.std(skipna=True)
+        tmp['IC > 0'] = ind_ic[ind_ic > 0].count() / ind_ic.count()
+        tmp['ind_code'] = tmp.index
+        tmp['ind_name'] = self.bdata.zjw_info['name']
+        tmp['ind'] = tmp.apply(lambda x: '%s-%s' % (x.ind_code, x.ind_name), axis=1)
+        tmp.set_index('ind', inplace=True)
+        self.show_groups_IC('zjw industry ascending', tmp.sort_values('IC Mean', ascending=True)[:10],
+                            horizontal=True, figsize=(20, 8))
+        self.show_groups_IC('zjw industry descending', tmp.sort_values('IC Mean', ascending=False)[:10],
+                            horizontal=True, figsize=(20, 8))
+
+        print ''
         print '##############################################################################################'
-        print '#                                        6. Style IC                                         #'
+        print '#                                     5. 因子情境分析                                         #'
         print '##############################################################################################'
         ic = time_ic[0][1]
         for style in self.style:
@@ -241,24 +313,6 @@ class Analyzer(object):
             pt.float_format = '.4'
             print pt
 
-            print ''
-            print '##############################################################################################'
-            print '#                                       7. Industry IC                                       #'
-            print '##############################################################################################'
-            ind_ic = self._calc_industry_rank_IC()
-            tmp = pd.DataFrame(np.nan, index=ind_ic.columns, columns=['IC Mean', 'IC Std', 'IC > 0'])
-            tmp['IC Mean'] = ind_ic.mean(skipna=True)
-            tmp['IC Std'] = ind_ic.std(skipna=True)
-            tmp['IC > 0'] = ind_ic[ind_ic > 0].count() / ind_ic.count()
-            tmp['ind_code'] = tmp.index
-            tmp['ind_name'] = self.bdata.zjw_info['name']
-            tmp['ind'] = tmp.apply(lambda x: '%s-%s' % (x.ind_code, x.ind_name), axis=1)
-            tmp.set_index('ind', inplace=True)
-            self.show_groups_IC('zjw industry ascending', tmp.sort_values('IC Mean', ascending=True)[:10],
-                                horizontal=True, figsize=(20, 8))
-            self.show_groups_IC('zjw industry descending', tmp.sort_values('IC Mean', ascending=False)[:10],
-                                horizontal=True, figsize=(20, 8))
-
     @staticmethod
     def showIC(interval, df, figsize=(16, 5)):
         ic = df.IC
@@ -271,8 +325,8 @@ class Analyzer(object):
 
         pt = prettytable.PrettyTable(['Field1', 'Value1', 'Field2', 'Value2'], hrules=prettytable.ALL)
         pt.add_row(['IC Mean', ic.mean(), 'P-Value Mean', pv.mean()])
-        pt.add_row(['IC Abs Mean', ic.abs().mean(), 'P-Value < 0.005', 1. * pv[pv < 0.005].count() / pv.count()])
-        pt.add_row(['IC Std', ic.std(), 'P-Value > 0.005', 1. * pv[pv > 0.005].count() / pv.count()])
+        pt.add_row(['IC Abs Mean', ic.abs().mean(), 'P-Value < 0.05', 1. * pv[pv < 0.05].count() / pv.count()])
+        pt.add_row(['IC Std', ic.std(), 'P-Value > 0.05', 1. * pv[pv > 0.05].count() / pv.count()])
         pt.add_row(['IC > 0', 1. * ic[ic > 0].count() / ic.count(), '', ''])
         pt.add_row(['IC < 0', 1. * ic[ic < 0].count() / ic.count(), '', ''])
         pt.align['Field1'] = 'l'
@@ -511,5 +565,18 @@ class Analyzer(object):
                 if len(istks) < 10:
                     continue
                 df.at[dt, ind], _ = stats.spearmanr(rtn[istks], factor[istks], nan_policy='raise')
+
+        return df
+
+    def _calc_self_correlation(self, interval=1):
+        dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval=interval)
+        df = pd.DataFrame(np.nan, index=dt_range[:-1], columns=['IC', 'pValue'])
+
+        for i, dt in enumerate(dt_range[:-1]):
+            f1 = self.factor.loc[dt].dropna()
+            stks1 = f1.index
+            f2 = self.factor.loc[dt_range[i + 1], stks1].dropna()
+            stks2 = f2.index
+            df.loc[dt] = stats.spearmanr(f1[stks2], f2, nan_policy='raise')
 
         return df
