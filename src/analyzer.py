@@ -81,6 +81,8 @@ class Analyzer(object):
         print '---------------------------- a. 因子分布和正态转换 ---------------------------------------------'
         print '选取截面为 %s' % self.factor.index[-1].date()
         raw = self.factor.iloc[-1]
+        if raw.min() <= 0:
+            raw -= raw.min() + 1
         t1 = np.log10(raw)
         t2 = np.sqrt(raw)
         t3 = 1. / raw
