@@ -1,6 +1,7 @@
 # Factor Analyzer
 
 # Update
+- 2018-12-24 15:17 style更多情境划分
 - 2018-12-14 16:19 报告内容重新组织，style数据更新
 
 # Install
@@ -30,7 +31,7 @@ git clone http://172.16.5.77/yaochengye/factor-analyzer.git
 
 风格文件放置在style目录下，命名格式为style-mkt_cap.csv，mkt_cap将作为风格名
 
-csv格式如下
+csv格式如下，*utf-8* 编码
 
 ```bash
 begin,end,style

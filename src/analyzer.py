@@ -67,6 +67,8 @@ class Analyzer(object):
             if p.match(f):
                 style_name = f[6:-4]
                 style[style_name] = pd.read_csv('style/%s' % f, parse_dates=['begin', 'end'], encoding='utf-8')
+                if 'Unnamed: 0' in style[style_name].columns:
+                    style[style_name].drop('Unnamed: 0', axis=1, inplace=True)
         return style
 
     def analyze(self):
