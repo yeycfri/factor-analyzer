@@ -2,6 +2,7 @@
 
 import datetime
 
+import MySQLdb
 import click
 import numpy as np
 import pandas as pd
@@ -12,13 +13,22 @@ import tool
 
 class LocalBasicData(object):
     def __init__(self, data_dir, db_config):
+        self.bench_code = {
+            'SZZS': '000001.XSHG',
+            'SZCZ': '399001.XSHE',
+            'ZXBZ': '399005.XSHE',
+            'CYBZ': '399006.XSHE',
+            'SZ50': '000016.XSHG',
+            'HS300': '000300.XSHG',
+            'ZZ500': '000905.XSHG'
+        }
         click.echo('Loading basic data from %s' % data_dir)
         self.engine = create_engine(
             "mysql+mysqldb://%(user)s:%(passwd)s@%(host)s:%(port)s/%(db)s?charset=%(charset)s" % db_config, echo=False)
+        self.conn = MySQLdb.connect(**db_config)
+        self.cursor = self.conn.cursor()
 
         self.close = pd.read_csv(data_dir + 'close-post.csv', index_col=0, parse_dates=True)
-        # self.volume = pd.read_csv(data_dir + 'volume-post.csv', index_col=0, parse_dates=True)
-        # self.money = pd.read_csv(data_dir + 'money-post.csv', index_col=0, parse_dates=True)
         self.start_end = pd.read_csv(data_dir + 'start_end.csv', index_col=0, parse_dates=[2, 3])
         self.is_st = pd.read_csv(data_dir + 'is_st.csv', index_col=0, parse_dates=True)
         self.paused = pd.read_csv(data_dir + 'paused.csv', index_col=0, parse_dates=True)
@@ -56,14 +66,41 @@ class LocalBasicData(object):
     def get_stks_rtn_between(self, dt1, dt2, stks):
         return self.rtn.loc[dt1:dt2, stks]
 
-    def get_bench_rtn_between(self, dt1, dt2, benchmark):
-        return self.bench_rtn.loc[dt1:dt2, benchmark]
+    def get_bench_rtn_between(self, dt1, dt2, bench_name):
+        return self.bench_rtn.loc[dt1:dt2, self.bench_code[bench_name]]
 
     def get_all_stk(self, dt):
         dt = tool.check_trans_date(dt)
         return list(self.start_end[(self.start_end.start <= dt) & (self.start_end.end > dt)].index)
 
+    def get_index_stk(self, dt, domain):
+        """
+        从数据库获取指数样本股
+        
+        :param dt: 交易日
+        :param domain: HS300, ZZ500, SZ50, 或者前三者以'+'组合, 例: 'HS300+ZZ500'
+        :return: a list of stock codes
+        """
+        if '+' not in domain:
+            self.cursor.execute("SELECT `code` FROM yaochengye.jq_stock_index WHERE `date` = %s AND `index_name` = %s;",
+                                (dt, domain))
+        else:
+            indices = domain.split('+')
+            sql = "SELECT `code` FROM yaochengye.jq_stock_index WHERE `date` = %s AND (" + "`index_name` = '%s'" % \
+                  indices[0]
+            for i in indices[1:]:
+                sql += " OR `index_name` = '%s'" % i
+            sql += ");"
+            self.cursor.execute(sql, (dt,))
+
+        rows = self.cursor.fetchall()
+        return [row[0] for row in rows]
+
     def get_ind_stk(self, dt, ind_type='zjw'):
         return pd.read_sql(
             "SELECT `ind_code`, `code` FROM yaochengye.jq_stock_industry WHERE `date` = %s AND `ind_type` = %s;",
             self.engine, index_col=['ind_code'], params=(dt, ind_type))
+
+    def close(self):
+        self.cursor.close()
+        self.conn.close()

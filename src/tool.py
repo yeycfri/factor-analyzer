@@ -1,3 +1,5 @@
+# coding: utf-8
+
 import datetime
 import json
 
@@ -56,6 +58,18 @@ def get_trd_day_before(dt):
         if d < dt:
             continue
         if d >= dt:
+            return TRD_DAYS[i - 1]
+
+
+def get_trd_day_or_before(dt):
+    dt = check_trans_date(dt)
+    if dt is None:
+        return None
+
+    for i, d in enumerate(TRD_DAYS):
+        if d < dt:
+            continue
+        if d > dt:
             return TRD_DAYS[i - 1]
 
 
@@ -157,3 +171,28 @@ def barh_annotate(ax, float_format):
 
         # Create annotation
         ax.annotate(label, (x_value, y_value), xytext=(space, 0), textcoords="offset points", va='center', ha=ha)
+
+
+def smaller_date_period(*periods):
+    """
+    在输入的所有时间间隔中，找到都重合的时间间隔
+
+    :param periods: list of tuples [(dt1, dt2), (dt3, dt4), ...]
+    :return: a tuple, (dt1, dt2)
+    """
+
+    for s, e in periods:
+        if s > e:
+            raise ValueError('start date > end date')
+
+    starts = sorted([p[0] for p in periods])
+    ends = sorted([p[-1] for p in periods])
+
+    for s in starts:
+        if s > ends[0]:
+            return None, None
+    for e in ends:
+        if e < starts[-1]:
+            return None, None
+
+    return starts[-1], ends[0]
