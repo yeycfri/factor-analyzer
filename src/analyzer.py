@@ -183,28 +183,35 @@ class Analyzer(object):
 
         self.showIC(interval, self._calc_self_correlation(interval))
 
-    def alpha_deciles_backtest(self, start=None, end=None, hold=1, deciles=5, ascending=True, benchmark='SZZS'):
+    def alpha_deciles_backtest(self, start=None, end=None, hold=1, deciles=5, ascending=True, benchmark='SZZS',
+                               logy=False, domain=None):
         """2.a 分位测试"""
 
         brtn = self.bdata.get_bench_rtn_between(self.start_dt, self.end_dt, benchmark).dropna()
-        if (start is None) or (end is None):
-            start, end = tool.smaller_date_period((self.start_dt, self.end_dt), (brtn.index[0], brtn.index[-1]))
-        else:
+        date_periods = [(self.start_dt, self.end_dt), (brtn.index[0], brtn.index[-1])]
+        if (start is not None) and (end is not None):
             start = tool.check_trans_date(start)
             end = tool.check_trans_date(end)
             start = tool.get_trd_day_or_behind(start)
             end = tool.get_trd_day_or_before(end)
-            start, end = tool.smaller_date_period((start, end), (self.start_dt, self.end_dt),
-                                                  (brtn.index[0], brtn.index[-1]))
+            date_periods += [(start, end)]
+        if domain is not None:
+            indices = domain.split('+')
+            for i in indices:
+                tmp = self.bdata.get_bench_rtn_between(self.start_dt, self.end_dt, i).dropna()
+                date_periods += [(tmp.index[0], tmp.index[-1])]
+
+        start, end = tool.smaller_date_period(*date_periods)
         brtn = brtn[start:end]
 
         st_dt = start
         ed_dt = tool.get_trd_day_behind(end)
         value = pd.DataFrame(index=tool.get_period_between(st_dt, ed_dt))
         print 'Backtest from %s to %s.' % (st_dt, ed_dt)
+        print u'基准: %s, 选股范围: %s' % (benchmark, domain)
 
         # 分位回测，计算风险指标
-        rslt = self._calc_all_deciles_rtn(start, end, hold, deciles, ascending)
+        rslt = self._calc_all_deciles_rtn(start, end, hold, deciles, ascending, domain)
         risk = pd.DataFrame(columns=['TotalRtn', 'AnnualRtn', 'Sharpe', 'Alpha', 'Beta',
                                      'Sortino', 'MaxDrawDown', 'from_', 'to'])
         for i in range(1, deciles + 1):
@@ -214,9 +221,8 @@ class Analyzer(object):
         value['Top'] = rslt[1].rtn.cumprod()
         value[benchmark] = brtn.cumprod()
         value['Exceed Rtn'] = value['Top'] / value[benchmark]
-        value = (value - 1) * 100
         value = value.shift(1)
-        value.iloc[0] = 0
+        value.iloc[0] = 1
 
         # 作表
         risk_to_print = pd.DataFrame(index=risk.index)
@@ -244,10 +250,10 @@ class Analyzer(object):
         plt.show()
         # 单位净值曲线图
         fig, axes = plt.subplots()
-        value.plot(grid=True, figsize=[30, 10], ax=axes,
+        value.plot(grid=True, figsize=[30, 10], ax=axes, logy=logy,
                    xticks=[datetime.date(y, 1, 1) for y in
                            range(value.index[0].date().year, value.index[-1].date().year + 2)])
-        axes.set_ylabel('Return', fontsize=15)
+        axes.set_ylabel('Net Value', fontsize=15)
         plt.show()
 
     def alpha_ic_test(self, interval_seq):
@@ -480,7 +486,7 @@ class Analyzer(object):
 
         return df
 
-    def _calc_all_deciles_rtn(self, start, end, interval=20, deciles=10, ascending=True):
+    def _calc_all_deciles_rtn(self, start, end, interval=20, deciles=10, ascending=True, domain=None):
         dt_range = tool.get_period_between(start, end, interval=interval)
         rslt = dict()
         for i in range(1, deciles + 1):
@@ -488,7 +494,10 @@ class Analyzer(object):
 
         for dt in dt_range:
             dt2 = tool.get_relative_day(dt, interval - 1, cut_to_today=True)
-            all_stks = self.bdata.get_stk_pool(dt, filter_st=True)
+            if domain is None:
+                all_stks = self.bdata.get_stk_pool(dt, filter_st=True)
+            else:
+                all_stks = self.bdata.get_index_stk(dt, domain)
             dt_factor = self.factor.loc[dt, all_stks].dropna().sort_values(ascending=ascending)
             s = len(dt_factor) / deciles
             for i in range(1, deciles + 1):
