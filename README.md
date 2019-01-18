@@ -20,6 +20,18 @@ git clone http://172.16.5.77/yaochengye/factor-analyzer.git
 
 在 \\\myfile\Quants\factor-analyzer，将上面三个文件夹复制到本地git目录下
 
+# Environment
+
+Python 2.7
+
+建议直接安装anaconda py2版本，方便组内代码环境统一
+
+再运行以下命令（也可直接运行）
+
+```bash
+pip install -r requirements.txt
+```
+
 # Usage
 
 - jupyter notebook 

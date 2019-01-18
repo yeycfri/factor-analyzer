@@ -1,6 +1,6 @@
 Click
 numpy
-pandas
+pandas>=0.20
 prettytable
 matplotlib
 seaborn
