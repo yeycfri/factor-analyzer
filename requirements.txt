@@ -2,7 +2,7 @@ Click
 numpy
 pandas>=0.20
 prettytable
-matplotlib
+matplotlib>=2.2
 seaborn
 scipy
 mysql-connector-python

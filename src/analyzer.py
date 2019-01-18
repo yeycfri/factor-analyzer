@@ -591,7 +591,7 @@ class Analyzer(object):
             if domain is None:
                 c[i] = 1. * self.factor.loc[i].count() / len(self.bdata.get_all_stk(i))
             else:
-                index_stks = self.bdata.get_index_stk(i, domain)
+                index_stks = self.bdata.get_index_stk(i.date(), domain)
                 tmp = self.factor.loc[i].dropna()
                 if len(index_stks) == 0:
                     c[i] = np.nan

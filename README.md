@@ -32,6 +32,14 @@ Python 2.7
 pip install -r requirements.txt
 ```
 
+conda 添加仓库镜像，加速安装包
+
+```bash
+conda config --add channels https://mirrors.tuna.tsinghua.edu.cn/anaconda/pkgs/free/
+conda config --add channels https://mirrors.tuna.tsinghua.edu.cn/anaconda/pkgs/main/
+conda config --set show_channel_urls yes
+```
+
 # Usage
 
 - jupyter notebook 
