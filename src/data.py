@@ -2,8 +2,8 @@
 
 import datetime
 
-import MySQLdb
 import click
+import mysql.connector
 import numpy as np
 import pandas as pd
 from sqlalchemy import create_engine
@@ -24,8 +24,9 @@ class LocalBasicData(object):
         }
         click.echo('Loading basic data from %s' % data_dir)
         self.engine = create_engine(
-            "mysql+mysqldb://%(user)s:%(passwd)s@%(host)s:%(port)s/%(db)s?charset=%(charset)s" % db_config, echo=False)
-        self.conn = MySQLdb.connect(**db_config)
+            "mysql+mysqlconnector://%(user)s:%(passwd)s@%(host)s:%(port)s/%(db)s?charset=%(charset)s" % db_config,
+            echo=False)
+        self.conn = mysql.connector.connect(**db_config)
         self.cursor = self.conn.cursor()
 
         self.close = pd.read_csv(data_dir + 'close-post.csv', index_col=0, parse_dates=True)
@@ -76,14 +77,14 @@ class LocalBasicData(object):
     def get_index_stk(self, dt, domain):
         """
         从数据库获取指数样本股
-        
+
         :param dt: 交易日
         :param domain: HS300, ZZ500, SZ50, 或者前三者以'+'组合, 例: 'HS300+ZZ500'
         :return: a list of stock codes
         """
         if '+' not in domain:
             self.cursor.execute("SELECT `code` FROM yaochengye.jq_stock_index WHERE `date` = %s AND `index_name` = %s;",
-                                (dt, domain))
+                                params=(dt, domain))
         else:
             indices = domain.split('+')
             sql = "SELECT `code` FROM yaochengye.jq_stock_index WHERE `date` = %s AND (" + "`index_name` = '%s'" % \
@@ -91,10 +92,10 @@ class LocalBasicData(object):
             for i in indices[1:]:
                 sql += " OR `index_name` = '%s'" % i
             sql += ");"
-            self.cursor.execute(sql, (dt,))
+            self.cursor.execute(sql, params=(dt,))
 
         rows = self.cursor.fetchall()
-        return [row[0] for row in rows]
+        return [r[0] for r in rows]
 
     def get_ind_stk(self, dt, ind_type='zjw'):
         return pd.read_sql(
