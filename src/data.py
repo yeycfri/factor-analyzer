@@ -29,7 +29,7 @@ class LocalBasicData(object):
         self.conn = mysql.connector.connect(**db_config)
         self.cursor = self.conn.cursor()
 
-        self.close = pd.read_csv(data_dir + 'close-post.csv', index_col=0, parse_dates=True)
+        self.close_price = pd.read_csv(data_dir + 'close-post.csv', index_col=0, parse_dates=True)
         self.start_end = pd.read_csv(data_dir + 'start_end.csv', index_col=0, parse_dates=[2, 3])
         self.is_st = pd.read_csv(data_dir + 'is_st.csv', index_col=0, parse_dates=True)
         self.paused = pd.read_csv(data_dir + 'paused.csv', index_col=0, parse_dates=True)
@@ -37,7 +37,7 @@ class LocalBasicData(object):
         self.benchmark = pd.read_csv(data_dir + 'benchmark/close.csv', index_col=0, parse_dates=True)
         self.zjw_info = pd.read_csv(data_dir + 'zjw-info.csv', index_col=0, parse_dates=['start_date'])
 
-        self.rtn = (self.close.shift(-1) / self.close)[:-1]
+        self.rtn = (self.close_price.shift(-1) / self.close_price)[:-1]
         self.bench_rtn = (self.benchmark.shift(-1) / self.benchmark)[:-1]
 
         self.start = self.rtn.index[0]

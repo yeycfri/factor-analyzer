@@ -23,7 +23,7 @@ class Analyzer(object):
     # default config
     cfg = {
         'factor_name': 'default factor',
-        'factor_path': 'factor/pe_ratio.csv',
+        'factor_path': 'factor/pe.csv',
     }
 
     def __init__(self, basic_data, **kwargs):
@@ -117,7 +117,10 @@ class Analyzer(object):
         self.scenario_analyze(self._calc_rank_IC())
 
     def factor_dist(self, date=None):
-        """1.a 因子分布和正态转换"""
+        """1.a 因子分布和正态转换
+
+        date=None时，默认选取最后一个交易日为截面
+        """
 
         if date is None:
             date = self.factor.index[-1].date()
@@ -160,7 +163,12 @@ class Analyzer(object):
         plt.show()
 
     def factor_coverage(self, domain=None):
-        """1.b 因子覆盖率"""
+        """1.b 因子覆盖率
+
+        domain: None-全体A股, SZ50, HS300, ZZ500
+        以及指数用'+'组合, 例: HS300+ZZ500
+        当选择指数及指数组合时，先与指数样本股取交集，再计算覆盖率
+        """
 
         c = self._calc_facotr_coverage(domain)
 
@@ -185,7 +193,17 @@ class Analyzer(object):
 
     def alpha_deciles_backtest(self, start=None, end=None, hold=1, deciles=5, ascending=True, benchmark='SZZS',
                                logy=False, domain=None):
-        """2.a 分位测试"""
+        """2.a 分位测试
+
+        start: None-默认最长回测
+        end: None-默认最长回测
+        hold: 持仓交易日数
+        deciles: 平均分几组回测
+        ascending: 因子排序方式，升序？降序？因为选取第一分组作曲线，排序方式决定了作的图是最差分组还是最好分组
+        benchmark: SZZS(上证指数)，SZCZ(深证成指)，ZXBZ(中小板指)，CYBZ(创业板指)，SZ50，HS300，ZZ500
+        logy: 纵坐标是否采用对数轴
+        domain: 回测的选股范围，None-全体A股, SZ50, HS300, ZZ500, 以及三个指数以'+'组合
+        """
 
         brtn = self.bdata.get_bench_rtn_between(self.start_dt, self.end_dt, benchmark).dropna()
         date_periods = [(self.start_dt, self.end_dt), (brtn.index[0], brtn.index[-1])]
