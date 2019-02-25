@@ -170,7 +170,7 @@ class Analyzer(object):
         当选择指数及指数组合时，先与指数样本股取交集，再计算覆盖率
         """
 
-        c = self._calc_facotr_coverage(domain)
+        c = self._calc_factor_coverage(domain)
 
         fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(16, 5))
         c.index.name = None
@@ -233,7 +233,7 @@ class Analyzer(object):
         risk = pd.DataFrame(columns=['TotalRtn', 'AnnualRtn', 'Sharpe', 'Alpha', 'Beta',
                                      'Sortino', 'MaxDrawDown', 'from_', 'to'])
         for i in range(1, deciles + 1):
-            risk.loc[i] = self._calc_risk_indicator(rslt[i].rtn, benchmark)
+            risk.loc[i] = tool.calc_risk_indicator(rslt[i].rtn, brtn)
 
         # 单位净值曲线: 第一分位, 基准, 超额
         value['Top'] = rslt[1].rtn.cumprod()
@@ -500,7 +500,7 @@ class Analyzer(object):
             df.loc[dt:dt2, 'num'] = len(stks)
             df.loc[dt:dt2, 'turnover'] = 0
 
-            df.loc[dt, 'turnover'] = self._calc_turnover(old_pstn, pstn)
+            df.loc[dt, 'turnover'] = tool.calc_turnover(old_pstn, pstn)
 
         return df
 
@@ -530,80 +530,7 @@ class Analyzer(object):
 
         return rslt
 
-    def _calc_risk_indicator(self, rtn, benchmark):
-        brtn = self.bdata.get_bench_rtn_between(rtn.index[0], rtn.index[-1], benchmark)
-
-        FreeRtn = 0.04
-        ToRtn = rtn.prod() - 1
-        AnRtn = (ToRtn + 1) ** (250. / rtn.size) - 1
-        AlgoVol = rtn.std() * (250 ** 0.5)
-        Sharpe = (AnRtn - FreeRtn) / AlgoVol
-        Beta = rtn.cov(brtn) / brtn.var()
-        ToRtn_b = brtn.prod() - 1
-        AnRtn_b = (ToRtn_b + 1) ** (250. / brtn.size) - 1
-        Alpha = AnRtn - (FreeRtn + Beta * (AnRtn_b - FreeRtn))
-        # InfoRatio = (AnRtn - AnRtn_b) / ((rtn - brtn).std() * (250 ** 0.5))
-        DownRisk = self._calc_downside_risk(rtn)
-        Sortino = (AnRtn - FreeRtn) / DownRisk
-        MaxDrawdown, from_, to_ = self._calc_max_drawdown(rtn)
-
-        return ToRtn, AnRtn, Sharpe, Alpha, Beta, Sortino, MaxDrawdown, from_, to_
-
-    @staticmethod
-    def _calc_downside_risk(rtn):
-        sum = 0
-        for i, v in enumerate(rtn):
-            r = rtn[:i + 1].mean()
-            sum += (v - r) ** 2 if v < r else 0
-        return (sum * 250 / rtn.size) ** 0.5
-
-    @staticmethod
-    def _calc_max_drawdown(rtn):
-        crtn = rtn.cumprod()
-        min_ = 1
-        d1 = d2 = 0
-
-        for i, v1 in enumerate(crtn):
-            for j, v2 in enumerate(crtn[i + 1:]):
-                tmp = v2 / v1
-                if tmp < min_:
-                    min_ = tmp
-                    d1, d2 = i, j + 1
-
-        return 1 - min_, crtn.index[d1], crtn.index[d1 + d2]
-
-    @staticmethod
-    def _calc_turnover(pstn1, pstn2):
-        if pstn1.empty:
-            if pstn2.empty:
-                return 0
-            else:
-                return 1
-        else:
-            if pstn2.empty:
-                return 1
-
-        pstn1 = pstn1 / pstn1.size
-        totval = pstn1.sum()
-        trdval = 0
-        f2 = totval / pstn2.size
-
-        for stk in pstn1.index:
-            # 调出标的
-            if stk not in pstn2.index:
-                trdval += pstn1[stk]
-            # 保留标的
-            else:
-                trdval += abs(pstn1[stk] - f2)
-
-        for stk in pstn2.index:
-            # 调入标的
-            if stk not in pstn1.index:
-                trdval += f2
-
-        return trdval / totval / 2
-
-    def _calc_facotr_coverage(self, domain):
+    def _calc_factor_coverage(self, domain):
         c = pd.Series(index=self.factor.index)
         for i in c.index:
             if domain is None:

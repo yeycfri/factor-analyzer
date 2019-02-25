@@ -3,6 +3,8 @@
 import datetime
 import json
 
+import pandas as pd
+
 
 def date_to_datetime(dt):
     return datetime.datetime(dt.year, dt.month, dt.day)
@@ -196,3 +198,83 @@ def smaller_date_period(*periods):
             return None, None
 
     return starts[-1], ends[0]
+
+
+def calc_risk_indicator(rtn, brtn):
+    FreeRtn = 0.04
+    ToRtn = rtn.prod() - 1
+    AnRtn = (ToRtn + 1) ** (250. / rtn.size) - 1
+    AlgoVol = rtn.std() * (250 ** 0.5)
+    Sharpe = (AnRtn - FreeRtn) / AlgoVol
+    Beta = rtn.cov(brtn) / brtn.var()
+    ToRtn_b = brtn.prod() - 1
+    AnRtn_b = (ToRtn_b + 1) ** (250. / brtn.size) - 1
+    Alpha = AnRtn - (FreeRtn + Beta * (AnRtn_b - FreeRtn))
+    # InfoRatio = (AnRtn - AnRtn_b) / ((rtn - brtn).std() * (250 ** 0.5))
+    DownRisk = calc_downside_risk(rtn)
+    Sortino = (AnRtn - FreeRtn) / DownRisk
+    MaxDrawdown, from_, to_ = calc_max_drawdown(rtn)
+
+    return ToRtn, AnRtn, Sharpe, Alpha, Beta, Sortino, MaxDrawdown, from_, to_
+
+
+def calc_downside_risk(rtn):
+    sum = 0
+    for i, v in enumerate(rtn):
+        r = rtn[:i + 1].mean()
+        sum += (v - r) ** 2 if v < r else 0
+    return (sum * 250 / rtn.size) ** 0.5
+
+
+def calc_max_drawdown(rtn):
+    crtn = rtn.cumprod()
+    min_ = 1
+    d1 = d2 = 0
+
+    for i, v1 in enumerate(crtn):
+        for j, v2 in enumerate(crtn[i + 1:]):
+            tmp = v2 / v1
+            if tmp < min_:
+                min_ = tmp
+                d1, d2 = i, j + 1
+
+    return 1 - min_, crtn.index[d1], crtn.index[d1 + d2]
+
+
+def calc_turnover(pstn1, pstn2):
+    if pstn1.empty:
+        if pstn2.empty:
+            return 0
+        else:
+            return 1
+    else:
+        if pstn2.empty:
+            return 1
+
+    pstn1 = pstn1 / pstn1.size
+    totval = pstn1.sum()
+    trdval = 0
+    f2 = totval / pstn2.size
+
+    for stk in pstn1.index:
+        # 调出标的
+        if stk not in pstn2.index:
+            trdval += pstn1[stk]
+        # 保留标的
+        else:
+            trdval += abs(pstn1[stk] - f2)
+
+    for stk in pstn2.index:
+        # 调入标的
+        if stk not in pstn1.index:
+            trdval += f2
+
+    return trdval / totval / 2
+
+
+def sorted_group_map_score(sorted, groups):
+    s = len(sorted) / groups
+    tmp = pd.Series(index=sorted.index)
+    for i in range(1, 1 + groups):
+        tmp[sorted[s * (i - 1):s * i].index] = i
+    return tmp
