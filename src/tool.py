@@ -3,6 +3,7 @@
 import datetime
 import json
 
+import matplotlib.pyplot as plt
 import pandas as pd
 
 
@@ -278,3 +279,24 @@ def sorted_group_map_score(sorted, groups):
     for i in range(1, 1 + groups):
         tmp[sorted[s * (i - 1):s * i].index] = i
     return tmp
+
+
+def plot_net_value(rtn, brtn, benchmark, logy):
+    st_dt = rtn.index[0]
+    ed_dt = get_trd_day_behind(rtn.index[-1])
+    value = pd.DataFrame(index=get_period_between(st_dt, ed_dt))
+
+    # 单位净值曲线: 第一分位, 基准, 超额
+    value['Strategy'] = rtn.cumprod()
+    value[benchmark] = brtn.cumprod()
+    value['Exceed Rtn'] = value['Strategy'] / value[benchmark]
+    value = value.shift(1)
+    value.iloc[0] = 1
+
+    # 单位净值曲线图
+    fig, axes = plt.subplots()
+    value.plot(grid=True, figsize=[30, 10], ax=axes, logy=logy, fontsize=15,
+               title='Net Value %s ~ %s logy(%s)' % (st_dt.date(), ed_dt.date(), logy),
+               xticks=[datetime.date(y, 1, 1) for y in
+                       range(value.index[0].date().year, value.index[-1].date().year + 2)])
+    plt.show()

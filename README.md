@@ -1,6 +1,11 @@
 # Factor Analyzer
 
 # Update
+- 2019-02-26 17:25
+    - 基础数据更新至2019-02-20
+    - 新增multi-factor.ipynb
+    - 双因子相关性
+    - 双因子回测，三种结合方式
 - 2019-01-08 19:45
     - 基础数据更新：trade_dates.json, benchmark/close.csv
     - 新增report-new.ipynb，将各个部分拆分方便分别调用及调参
@@ -43,7 +48,7 @@ conda config --set show_channel_urls yes
 # Usage
 
 - jupyter notebook 
-- open report.ipynb
+- open single-factor.ipynb or multi-factor.ipynb
 - edit cfg
 - run all cells
 

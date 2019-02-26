@@ -43,7 +43,7 @@ class LocalBasicData(object):
         self.start = self.rtn.index[0]
         self.end = self.rtn.index[-1]
 
-        click.echo('Basic data load finished, from %s to %s.' % (self.start, self.end))
+        click.echo('Basic data load finished, from %s to %s.' % (self.start.date(), self.end.date()))
 
     def get_stk_pool(self, dt, filter_st=False):
         dt = tool.check_trans_date(dt)

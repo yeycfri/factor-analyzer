@@ -1,14 +1,15 @@
 # coding: utf-8
 
-import datetime
 import os
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import prettytable
+from scipy import stats
 
 import tool
+from analyzer import Analyzer
 from data import LocalBasicData
 
 
@@ -16,6 +17,8 @@ class MFAnalyzer(object):
     # default config
     cfg = {
         'factor_dir': 'factor/',
+        'factor_list': None,
+        'lazy_load': True,
     }
 
     def __init__(self, basic_data, **kwargs):
@@ -26,31 +29,50 @@ class MFAnalyzer(object):
         self.end_dt = self.bdata.end
 
         self.factor_dir = kwargs.get('factor_dir', self.cfg['factor_dir'])
+        self.factor_list = kwargs.get('factor_list', self.cfg['factor_list'])
+        self.lazy_load = kwargs.get('lazy_load', self.cfg['lazy_load'])
 
         self.factor = dict()
-        for f in os.listdir(self.factor_dir):
-            self.factor[f[0:-4]] = pd.read_csv(self.factor_dir + f, index_col=0, parse_dates=True)
-            self.factor[f[0:-4]].dropna(how='all', inplace=True)
-            self.factor[f[0:-4]].sort_index(ascending=True, inplace=True)
+        if self.factor_list is None:
+            self.factor_list = [f[0:-4] for f in os.listdir(self.factor_dir)]
+        if not self.lazy_load:
+            for f in self.factor_list:
+                self.factor[f] = pd.read_csv('%s%s.csv' % (self.factor_dir, f), index_col=0, parse_dates=True)
+                self.factor[f].dropna(how='all', inplace=True)
+                self.factor[f].sort_index(ascending=True, inplace=True)
 
-        print 'Read factor in dir: %s, %s' % (self.factor_dir, sorted(self.factor.keys()))
+        print 'Read factor in dir: %s, %s' % (self.factor_dir, sorted(self.factor_list))
 
         # 在matplotlib中正常显示中文与负号
         plt.rcParams['font.sans-serif'] = ['SimHei']
         plt.rcParams['axes.unicode_minus'] = False
 
-    def _calc_factors_corr(self, f1, f2, interval=1):
-        st_dt = min(self.factor[f1].index[0], self.factor[f2].index[0])
-        ed_dt = min(self.factor[f1].index[-1], self.factor[f2].index[-1])
+    def two_factor_corr(self, fname1, fname2, interval):
+        df = self._calc_factors_corr(fname1, fname2, interval)
+        Analyzer.showIC(interval, df)
+
+    def _calc_factors_corr(self, fname1, fname2, interval=20):
+        self.get_factor(fname1)
+        self.get_factor(fname2)
+        st_dt, ed_dt = tool.smaller_date_period(*[(self.factor[fname1].index[0], self.factor[fname1].index[-1]),
+                                                  (self.factor[fname2].index[0], self.factor[fname2].index[-1])])
 
         dt_range = tool.get_period_between(st_dt, ed_dt, interval=interval)
+        df = pd.DataFrame(np.nan, index=dt_range, columns=['IC', 'pValue'])
 
-        print dt_range
+        for dt in dt_range:
+            f1 = self.factor[fname1].loc[dt].dropna()
+            stks1 = f1.index
+            f2 = self.factor[fname2].loc[dt, stks1].dropna()
+            stks2 = f2.index
+            df.loc[dt] = stats.spearmanr(f1[stks2], f2, nan_policy='raise')
+
+        return df
 
     def two_factor_backtest(self, f1, f2, type_, start=None, end=None, hold=1, benchmark='SZZS', logy=False,
                             domain=None):
-        if (f1['name'] not in self.factor.keys()) or (f2['name'] not in self.factor.keys()):
-            raise ValueError('No factor named %s or %s' % (f1['name'], f2['name']))
+        self.get_factor(f1['name'])
+        self.get_factor(f2['name'])
 
         brtn = self.bdata.get_bench_rtn_between(self.start_dt, self.end_dt, benchmark).dropna()
         date_periods = [(self.start_dt, self.end_dt), (brtn.index[0], brtn.index[-1])]
@@ -71,16 +93,13 @@ class MFAnalyzer(object):
 
         start, end = tool.smaller_date_period(*date_periods)
         brtn = brtn[start:end]
-
-        st_dt = start
-        ed_dt = tool.get_trd_day_behind(end)
-        value = pd.DataFrame(index=tool.get_period_between(st_dt, ed_dt))
-        print 'Backtest from %s to %s.' % (st_dt, ed_dt)
+        print 'Backtest from %s to %s.' % (start.date(), tool.get_trd_day_behind(end).date())
         print u'基准: %s, 选股范围: %s' % (benchmark, domain)
 
         df = self._calc_deciles_rtn(f1, f2, type_, start, end, hold)
         ToRtn, AnRtn, Sharpe, Alpha, Beta, Sortino, MaxDrawdown, from_, to_ = tool.calc_risk_indicator(df.rtn, brtn)
 
+        # table of risk indicators
         pt = prettytable.PrettyTable(['TotalRtn', 'AnnualRtn', 'Sharpe', 'Alpha', 'Beta', 'Sortino',
                                       'MaxDrawDown (From ~ To)', 'Turnover', 'Num'])
         pt.add_row(['%.2f%%' % (ToRtn * 100), '%.2f%%' % (AnRtn * 100), '%.3f' % Sharpe, '%.3f' % Alpha, '%.3f' % Beta,
@@ -88,20 +107,7 @@ class MFAnalyzer(object):
                     '%.3f' % df.turnover.mean(), '%.3f' % df.num.mean()])
         print pt
 
-        # 单位净值曲线: 第一分位, 基准, 超额
-        value['Top'] = df.rtn.cumprod()
-        value[benchmark] = brtn.cumprod()
-        value['Exceed Rtn'] = value['Top'] / value[benchmark]
-        value = value.shift(1)
-        value.iloc[0] = 1
-
-        # 单位净值曲线图
-        fig, axes = plt.subplots()
-        value.plot(grid=True, figsize=[30, 10], ax=axes, logy=logy,
-                   xticks=[datetime.date(y, 1, 1) for y in
-                           range(value.index[0].date().year, value.index[-1].date().year + 2)])
-        axes.set_ylabel('Net Value', fontsize=15)
-        plt.show()
+        tool.plot_net_value(df.rtn, brtn, benchmark, logy)
 
     def _calc_deciles_rtn(self, f1, f2, type_, start, end, interval=10):
         dt_range = tool.get_period_between(start, end, interval=interval)
@@ -134,7 +140,7 @@ class MFAnalyzer(object):
         :param dt: trade day
         :param f1: factor, e.g. {'name': 'pe', 'ascending': False, 'i_deciles': 1, 'deciles': 10}
         :param f2: factor, e.g. {'name': 'pe', 'ascending': False, 'i_deciles': 1, 'deciles': 10}
-        :param type_: select type: subset, double_sort, score
+        :param type_: select type: intersection, sort_on_sort, score_addition
 
         :return stks: list of stocks
         """
@@ -143,20 +149,28 @@ class MFAnalyzer(object):
         dt_factor1 = self.factor[f1['name']].loc[dt, stks].dropna().sort_values(ascending=f1['ascending'])
         dt_factor2 = self.factor[f2['name']].loc[dt, stks].dropna().sort_values(ascending=f2['ascending'])
 
-        if type_ == 'subset':
+        if type_ == 'intersection':
             s1 = len(dt_factor1) / f1['deciles']
             s2 = len(dt_factor2) / f2['deciles']
             return list(set(dt_factor1[s1 * (f1['i_deciles'] - 1):s1 * f1['i_deciles']].index) & set(
                 dt_factor2[s2 * (f2['i_deciles'] - 1):s2 * f2['i_deciles']].index))
-        if type_ == 'double_sort':
+        if type_ == 'sort_on_sort':
             s1 = len(dt_factor1) / f1['deciles']
             stks = dt_factor1[s1 * (f1['i_deciles'] - 1):s1 * f1['i_deciles']].index
             dt_factor2 = dt_factor2[stks].dropna().sort_values(ascending=f2['ascending'])
             s2 = len(dt_factor2) / f2['deciles']
             return list(dt_factor2[s2 * (f2['i_deciles'] - 1):s2 * f2['i_deciles']].index)
-        if type_ == 'score':
+        if type_ == 'score_addition':
             tmp1 = tool.sorted_group_map_score(dt_factor1, f1['deciles'])
             tmp2 = tool.sorted_group_map_score(dt_factor2, f2['deciles'])
             combined = (tmp1 + tmp2).dropna().sort_values(ascending=f1['ascending'])
             s = combined.size / f1['deciles']
             return list(combined[:s].index)
+
+    def get_factor(self, name):
+        if name not in self.factor_list:
+            raise ValueError('No factor named %s.' % name)
+        if name not in self.factor:
+            self.factor[name] = pd.read_csv('%s%s.csv' % (self.factor_dir, name), index_col=0, parse_dates=True)
+            self.factor[name].dropna(how='all', inplace=True)
+            self.factor[name].sort_index(ascending=True, inplace=True)
