@@ -251,9 +251,8 @@ class Analyzer(object):
         risk_to_print['Beta'] = risk.Beta.map('{:.3f}'.format)
         # risk_to_print['Information'] = risk.Information.map('{:.3f}'.format)
         risk_to_print['Sortino'] = risk.Sortino.map('{:.3f}'.format)
-        risk_to_print['MaxDrawDown'] = (risk.MaxDrawDown * 100).map('{:.2f}%'.format)
-        risk_to_print['From'] = risk.from_
-        risk_to_print['To'] = risk.to
+        risk_to_print['MaxDrawDown (From ~ To)'] = risk.apply(
+            lambda x: '%.2f%% (%s ~ %s)' % (x.MaxDrawDown * 100, x.from_.date(), x.to.date()), axis=1)
         output = StringIO()
         risk_to_print.to_csv(output)
         output.seek(0)
