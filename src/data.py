@@ -26,8 +26,9 @@ class LocalBasicData(object):
         self.engine = create_engine(
             "mysql+mysqlconnector://%(user)s:%(passwd)s@%(host)s:%(port)s/%(db)s?charset=%(charset)s" % db_config,
             echo=False)
-        self.conn = mysql.connector.connect(**db_config)
-        self.cursor = self.conn.cursor()
+        self.db_cfg = db_config
+        self.conn = None
+        self.cursor = None
 
         self.close_price = pd.read_csv(data_dir + 'close-post.csv', index_col=0, parse_dates=True)
         self.start_end = pd.read_csv(data_dir + 'start_end.csv', index_col=0, parse_dates=[2, 3])
@@ -101,6 +102,10 @@ class LocalBasicData(object):
         return pd.read_sql(
             "SELECT `ind_code`, `code` FROM yaochengye.jq_stock_industry WHERE `date` = %s AND `ind_type` = %s;",
             self.engine, index_col=['ind_code'], params=(dt, ind_type))
+
+    def connect(self):
+        self.conn = mysql.connector.connect(**self.db_cfg)
+        self.cursor = self.conn.cursor()
 
     def close(self):
         self.cursor.close()

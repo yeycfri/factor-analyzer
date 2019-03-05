@@ -221,11 +221,7 @@ class Analyzer(object):
 
         start, end = tool.smaller_date_period(*date_periods)
         brtn = brtn[start:end]
-
-        st_dt = start
-        ed_dt = tool.get_trd_day_behind(end)
-        value = pd.DataFrame(index=tool.get_period_between(st_dt, ed_dt))
-        print 'Backtest from %s to %s.' % (st_dt, ed_dt)
+        print 'Backtest from %s to %s.' % (start.date(), tool.get_trd_day_behind(end).date())
         print u'基准: %s, 选股范围: %s' % (benchmark, domain)
 
         # 分位回测，计算风险指标
@@ -234,13 +230,6 @@ class Analyzer(object):
                                      'Sortino', 'MaxDrawDown', 'from_', 'to'])
         for i in range(1, deciles + 1):
             risk.loc[i] = tool.calc_risk_indicator(rslt[i].rtn, brtn)
-
-        # 单位净值曲线: 第一分位, 基准, 超额
-        value['Top'] = rslt[1].rtn.cumprod()
-        value[benchmark] = brtn.cumprod()
-        value['Exceed Rtn'] = value['Top'] / value[benchmark]
-        value = value.shift(1)
-        value.iloc[0] = 1
 
         # 作表
         risk_to_print = pd.DataFrame(index=risk.index)
@@ -265,13 +254,8 @@ class Analyzer(object):
         risk.plot(kind='bar', y=['TotalRtn'], ax=axes[0], grid=True, rot=0)
         risk.plot(kind='bar', y=['AnnualRtn', 'Sharpe'], ax=axes[1], grid=True, secondary_y=['Sharpe'], rot=0)
         plt.show()
-        # 单位净值曲线图
-        fig, axes = plt.subplots()
-        value.plot(grid=True, figsize=[30, 10], ax=axes, logy=logy,
-                   xticks=[datetime.date(y, 1, 1) for y in
-                           range(value.index[0].date().year, value.index[-1].date().year + 2)])
-        axes.set_ylabel('Net Value', fontsize=15)
-        plt.show()
+
+        tool.plot_net_value(rslt[1].rtn, brtn, benchmark, logy)
 
     def alpha_ic_test(self, interval_seq):
         """2.b IC测试"""
@@ -509,6 +493,7 @@ class Analyzer(object):
         for i in range(1, deciles + 1):
             rslt[i] = pd.DataFrame(np.nan, index=tool.get_period_between(start, end), columns=['rtn', 'num'])
 
+        self.bdata.connect()
         for dt in dt_range:
             dt2 = tool.get_relative_day(dt, interval - 1, cut_to_today=True)
             if domain is None:
@@ -527,10 +512,12 @@ class Analyzer(object):
                 rslt[i].loc[dt:dt2, 'rtn'] = daily_rtn
                 rslt[i].loc[dt:dt2, 'num'] = len(stks)
 
+        self.bdata.close()
         return rslt
 
     def _calc_factor_coverage(self, domain):
         c = pd.Series(index=self.factor.index)
+        self.bdata.connect()
         for i in c.index:
             if domain is None:
                 c[i] = 1. * self.factor.loc[i].count() / len(self.bdata.get_all_stk(i))
@@ -541,6 +528,7 @@ class Analyzer(object):
                     c[i] = np.nan
                 else:
                     c[i] = 1. * len(set(tmp.index) & set(index_stks)) / len(index_stks)
+        self.bdata.close()
         return c
 
     def _calc_rank_IC(self, hold=1, delay=0):
