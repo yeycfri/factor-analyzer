@@ -300,3 +300,9 @@ def plot_net_value(rtn, brtn, benchmark, logy):
                xticks=[datetime.date(y, 1, 1) for y in
                        range(value.index[0].date().year, value.index[-1].date().year + 2)])
     plt.show()
+
+
+def gen_indices(n, d):
+    s = n / float(d)
+    for i in range(1, d + 1):
+        yield i, int(s * (i - 1) + 0.5), int(s * i + 0.5)

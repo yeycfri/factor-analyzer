@@ -322,11 +322,11 @@ class Analyzer(object):
         axes.set_title('delay-hold IC mean heatmap', fontsize=18)
         plt.show()
 
-    def weaken_mkt_cap(self, deciles=5):
+    def weaken_mkt_cap(self, deciles=5, interval=1):
         """4.b 规模衰减"""
 
-        print u'按市值从小到大分组，计算1日IC'
-        mkt_cap_ic = self._scale_weaken(deciles)
+        print u'按市值从小到大分组，计算%d日IC' % interval
+        mkt_cap_ic = self._scale_weaken(deciles, interval)
         pic = pd.DataFrame(index=mkt_cap_ic.columns)
         pic['IC Mean'] = mkt_cap_ic.mean()
         pic['IC Std'] = mkt_cap_ic.std()
@@ -546,10 +546,10 @@ class Analyzer(object):
 
         return df
 
-    def _scale_weaken(self, deciles=5):
+    def _scale_weaken(self, deciles=5, interval=1):
         """"Ascending sort by market cap, divide to groups"""
 
-        dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval=1)
+        dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval)
         df = pd.DataFrame(np.nan, index=dt_range, columns=range(1, deciles + 1))
 
         for dt in dt_range:
@@ -557,10 +557,10 @@ class Analyzer(object):
             factor = self.factor.loc[dt, stks].dropna()
             stks = list(factor.index)
             mkt_cap = self.bdata.get_stks_mkt_cap(dt, stks).dropna().sort_values(ascending=True)
-            s = mkt_cap.size / deciles
-            for i in range(1, deciles + 1):
-                stocks = list(mkt_cap[s * (i - 1):s * i].index)
-                rtn = self.bdata.get_stks_rtn(dt, stocks)
+            dt2 = tool.get_relative_day(dt, interval - 1, True)
+            for i, i1, i2 in tool.gen_indices(mkt_cap.size, deciles):
+                stocks = list(mkt_cap[i1:i2].index)
+                rtn = self.bdata.get_stks_rtn_between(dt, dt2, stocks).prod()
                 df.at[dt, i], _ = stats.spearmanr(rtn, factor[stocks], nan_policy='raise')
 
         return df
