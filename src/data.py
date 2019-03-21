@@ -2,13 +2,12 @@
 
 import datetime
 
-import click
 import mysql.connector
 import numpy as np
 import pandas as pd
 from sqlalchemy import create_engine
 
-import tool
+import src.tool as tool
 
 
 class LocalBasicData(object):
@@ -22,7 +21,7 @@ class LocalBasicData(object):
             'HS300': '000300.XSHG',
             'ZZ500': '000905.XSHG'
         }
-        click.echo('Loading basic data from %s' % data_dir)
+        print('Loading basic data from %s' % data_dir)
         self.engine = create_engine(
             "mysql+mysqlconnector://%(user)s:%(passwd)s@%(host)s:%(port)s/%(db)s?charset=%(charset)s" % db_config,
             echo=False)
@@ -44,7 +43,7 @@ class LocalBasicData(object):
         self.start = self.rtn.index[0]
         self.end = self.rtn.index[-1]
 
-        click.echo('Basic data load finished, from %s to %s.' % (self.start.date(), self.end.date()))
+        print('Basic data load finished, from %s to %s.' % (self.start.date(), self.end.date()))
 
     def get_stk_pool(self, dt, filter_st=False):
         dt = tool.check_trans_date(dt)

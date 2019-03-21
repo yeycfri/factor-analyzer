@@ -1,10 +1,10 @@
-# coding: utf-8
+# -*- coding: utf-8 -*-
 
 import datetime
 import os
 import re
 import warnings
-from StringIO import StringIO
+from io import StringIO
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -13,8 +13,8 @@ import prettytable
 import seaborn as sns
 from scipy import stats
 
-import tool
-from data import LocalBasicData
+import src.tool as tool
+from src.data import LocalBasicData
 
 warnings.filterwarnings('ignore')
 
@@ -37,7 +37,7 @@ class Analyzer(object):
         self.factor = pd.read_csv(self.factor_path, index_col=0, parse_dates=True)
         self.factor.sort_index(ascending=True, inplace=True)
 
-        print 'Factor from %s to %s.' % (self.factor.index[0], self.factor.index[-1])
+        print('Factor from %s to %s.' % (self.factor.index[0], self.factor.index[-1]))
         self.start_dt, self.end_dt = tool.smaller_date_period((self.factor.index[0], self.factor.index[-1]),
                                                               (self.bdata.start, self.bdata.end))
 
@@ -56,64 +56,36 @@ class Analyzer(object):
                 if 'Unnamed: 0' in style[style_name].columns:
                     style[style_name].drop('Unnamed: 0', axis=1, inplace=True)
         self.style = style
-        print 'Read style in dir: style/, %s' % style.keys()
+        print('Read style in dir: style/, %s' % style.keys())
 
     def analyze(self):
 
-        print ''
-        print '##############################################################################################'
-        print '#                                     1. 统计性质                                             #'
-        print '##############################################################################################'
-        print ''
-        print '---------------------------- a. 因子分布和正态转换 --------------------------------------------'
+        # 1. 统计性质
+        # 1.a. 因子分布和正态转换
         self.factor_dist()
-
-        print ''
-        print '---------------------------------- b. 因子覆盖率 ---------------------------------------------'
+        # 1.b. 因子覆盖率
         self.factor_coverage()
-
-        print ''
-        print '-------------------------------- c. 因子自相关性 ---------------------------------------------'
+        # 1.c. 因子自相关性
         self.factor_self_corr()
 
-        print ''
-        print '##############################################################################################'
-        print '#                                     2. Alpha                                               #'
-        print '##############################################################################################'
-        print ''
-        print '------------------------------------ a. 分位测试 ---------------------------------------------'
+        # 2. Alpha
+        # 2.a. 分位回测
         self.alpha_deciles_backtest()
-
-        print ''
-        print '-------------------------------------- b. IC测试 ---------------------------------------------'
+        # 2.b. IC测试
         self.alpha_ic_test([1, 20, 60])
 
-        print ''
-        print '##############################################################################################'
-        print '#                                        3. Turnover                                         #'
-        print '##############################################################################################'
+        # 3. Turnover
         self.turnover([1, 20, 60])
 
-        print ''
-        print '##############################################################################################'
-        print '#                                     4. 因子衰减分析                                         #'
-        print '##############################################################################################'
-        print ''
-        print '------------------------------------ a. 时间衰减 ---------------------------------------------'
+        # 4. 因子衰减分析
+        # 4.a. 时间衰减
         self.weaken_time()
-
-        print ''
-        print '------------------------------------ b. 规模衰减 ---------------------------------------------'
+        # 4.b. 规模衰减
         self.weaken_mkt_cap()
-
-        print ''
-        print '------------------------------------ c. 行业分析 ---------------------------------------------'
+        # 4.c. 行业分析
         self.weaken_industry()
 
-        print ''
-        print '##############################################################################################'
-        print '#                                     5. 因子情境分析                                         #'
-        print '##############################################################################################'
+        # 5. 因子情境分析
         self.scenario_analyze(self._calc_rank_IC())
 
     def factor_dist(self, date=None):
@@ -124,7 +96,7 @@ class Analyzer(object):
 
         if date is None:
             date = self.factor.index[-1].date()
-        print '选取截面为 %s' % date
+        print(u'选取截面为 %s' % date)
         raw1 = self.factor.loc[date]
         if raw1.min() <= 0:
             raw = raw1 - raw1.min() + 1
@@ -154,7 +126,7 @@ class Analyzer(object):
         raw.describe().to_csv(output)
         output.seek(0)
         pt = prettytable.from_csv(output, hrules=prettytable.ALL)
-        print pt
+        print(pt)
 
         fig, axes = plt.subplots(nrows=3, ncols=1, figsize=(16, 10))
         self.factor.mean(axis=1).plot(kind='line', ax=axes[0], grid=True, title='Raw Mean')
@@ -184,7 +156,7 @@ class Analyzer(object):
         c.describe().to_csv(output)
         output.seek(0)
         pt = prettytable.from_csv(output, hrules=prettytable.ALL)
-        print pt
+        print(pt)
 
     def factor_self_corr(self, interval=1):
         """1.c 因子自相关性"""
@@ -221,8 +193,8 @@ class Analyzer(object):
 
         start, end = tool.smaller_date_period(*date_periods)
         brtn = brtn[start:end]
-        print 'Backtest from %s to %s.' % (start.date(), tool.get_trd_day_behind(end).date())
-        print u'基准: %s, 选股范围: %s' % (benchmark, domain)
+        print('Backtest from %s to %s.' % (start.date(), tool.get_trd_day_behind(end).date()))
+        print(u'基准: %s, 选股范围: %s' % (benchmark, domain))
 
         # 分位回测，计算风险指标
         rslt = self._calc_all_deciles_rtn(start, end, hold, deciles, ascending, domain)
@@ -246,7 +218,7 @@ class Analyzer(object):
         risk_to_print.to_csv(output)
         output.seek(0)
         pt = prettytable.from_csv(output, hrules=prettytable.ALL)
-        print pt
+        print(pt)
 
         # 作图
         # 收益柱状图
@@ -277,7 +249,7 @@ class Analyzer(object):
                 pt.add_column(0, ['Hold Interval', 'Turnover Mean', 'Turnover No 0 Mean'], align='l')
                 pt.add_column(1, [v, t.turnover.mean(), t[t.turnover != 0].turnover.mean()], align='r')
             plt.show()
-            print pt
+            print(pt)
 
             interval_seq = interval_seq[3:]
 
@@ -292,7 +264,7 @@ class Analyzer(object):
         hold = sorted(hold)
         time_ic = self._time_weaken(delay, hold)
 
-        print '0-delay, test hold'
+        print('0-delay, test hold')
         test_hold = pd.DataFrame(np.nan, index=hold, columns=['IC Mean', 'IC Std', 'IC > 0'])
         for i in hold:
             tmp = time_ic[0][i]['IC']
@@ -301,7 +273,7 @@ class Analyzer(object):
             test_hold.at[i, 'IC > 0'] = tmp[tmp > 0].count() / np.float64(len(tmp))
         self.show_groups_IC('hold', test_hold)
 
-        print '10-hold, test delay'
+        print('10-hold, test delay')
         test_delay = pd.DataFrame(np.nan, index=delay, columns=['IC Mean', 'IC Std', 'IC > 0'])
         for i in delay:
             tmp = time_ic[i][10]['IC']
@@ -325,7 +297,7 @@ class Analyzer(object):
     def weaken_mkt_cap(self, deciles=5, interval=1):
         """4.b 规模衰减"""
 
-        print u'按市值从小到大分组，计算%d日IC' % interval
+        print(u'按市值从小到大分组，计算%d日IC' % interval)
         mkt_cap_ic = self._scale_weaken(deciles, interval)
         pic = pd.DataFrame(index=mkt_cap_ic.columns)
         pic['IC Mean'] = mkt_cap_ic.mean()
@@ -399,7 +371,7 @@ class Analyzer(object):
                 ix = sic[s]
                 pt.add_row([s, ix.mean(), ix.std(), ix[ix > 0].count() / np.float64(ix.size)])
             pt.float_format = '.4'
-            print pt
+            print(pt)
 
     @staticmethod
     def showIC(interval, df, figsize=(16, 5)):
@@ -423,8 +395,8 @@ class Analyzer(object):
         pt.align['Value2'] = 'r'
         pt.float_format = '.3'
 
-        print 'IC interval %d from %s to %s, %d periods.' % (interval, df.index[0].date(), df.index[-1].date(), len(df))
-        print pt
+        print('IC interval %d from %s ~ %s, %d periods.' % (interval, df.index[0].date(), df.index[-1].date(), len(df)))
+        print(pt)
 
     @staticmethod
     def show_groups_IC(group_name, df, figsize=(16, 5), rot=0, horizontal=False, fontsize=15):

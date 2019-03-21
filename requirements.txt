@@ -1,4 +1,3 @@
-Click
 numpy
 pandas>=0.20
 prettytable
@@ -7,3 +6,4 @@ seaborn
 scipy
 mysql-connector-python
 SQLAlchemy
+six

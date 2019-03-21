@@ -1,4 +1,4 @@
-# coding: utf-8
+# -*- coding: utf-8 -*-
 
 import os
 
@@ -8,9 +8,9 @@ import pandas as pd
 import prettytable
 from scipy import stats
 
-import tool
-from analyzer import Analyzer
-from data import LocalBasicData
+import src.tool as tool
+from src.analyzer import Analyzer
+from src.data import LocalBasicData
 
 
 class MFAnalyzer(object):
@@ -41,9 +41,9 @@ class MFAnalyzer(object):
                 self.factor[f].dropna(how='all', inplace=True)
                 self.factor[f].sort_index(ascending=True, inplace=True)
 
-        print 'Read factor in dir: %s, %s' % (self.factor_dir, sorted(self.factor_list))
+        print('Read factor in dir: %s, %s' % (self.factor_dir, sorted(self.factor_list)))
 
-        # 在matplotlib中正常显示中文与负号
+        # 在 matplotlib 中正常显示中文与负号
         plt.rcParams['font.sans-serif'] = ['SimHei']
         plt.rcParams['axes.unicode_minus'] = False
 
@@ -93,8 +93,8 @@ class MFAnalyzer(object):
 
         start, end = tool.smaller_date_period(*date_periods)
         brtn = brtn[start:end]
-        print 'Backtest from %s to %s.' % (start.date(), tool.get_trd_day_behind(end).date())
-        print u'基准: %s, 选股范围: %s' % (benchmark, domain)
+        print('Backtest from %s to %s.' % (start.date(), tool.get_trd_day_behind(end).date()))
+        print(u'基准: %s, 选股范围: %s' % (benchmark, domain))
 
         df = self._calc_deciles_rtn(f1, f2, type_, start, end, hold)
         ToRtn, AnRtn, Sharpe, Alpha, Beta, Sortino, MaxDrawdown, from_, to_ = tool.calc_risk_indicator(df.rtn, brtn)
@@ -105,7 +105,7 @@ class MFAnalyzer(object):
         pt.add_row(['%.2f%%' % (ToRtn * 100), '%.2f%%' % (AnRtn * 100), '%.3f' % Sharpe, '%.3f' % Alpha, '%.3f' % Beta,
                     '%.3f' % Sortino, '%.2f%% (%s ~ %s)' % (MaxDrawdown * 100, from_.date(), to_.date()),
                     '%.3f' % df.turnover.mean(), '%.3f' % df.num.mean()])
-        print pt
+        print(pt)
 
         tool.plot_net_value(df.rtn, brtn, benchmark, logy)
 

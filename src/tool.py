@@ -1,10 +1,11 @@
-# coding: utf-8
+# -*- coding: utf-8 -*-
 
 import datetime
 import json
 
 import matplotlib.pyplot as plt
 import pandas as pd
+from six import string_types
 
 
 def date_to_datetime(dt):
@@ -23,7 +24,7 @@ def check_trans_date(date):
         return date
     if isinstance(date, datetime.date):
         return date_to_datetime(date)
-    if isinstance(date, basestring):
+    if isinstance(date, string_types):
         return datetime.datetime.strptime(date, '%Y-%m-%d')
     return None
 
@@ -106,7 +107,7 @@ def get_period_between(dt1, dt2, interval=1):
 
 
 def add_xsh(code):
-    if not isinstance(code, basestring):
+    if not isinstance(code, string_types):
         raise ValueError("Invalid Stock Code")
 
     if len(code) != 6:
@@ -118,7 +119,7 @@ def add_xsh(code):
 
 
 def remove_xsh(code):
-    if not isinstance(code, basestring):
+    if not isinstance(code, string_types):
         raise ValueError("Invalid Stock Code")
 
     if len(code) != 11:
