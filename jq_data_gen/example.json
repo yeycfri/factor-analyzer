@@ -1,0 +1,8 @@
+{
+  "user": "example",
+  "passwd": "password",
+  "host": "dbhost",
+  "port": 3306,
+  "db": "db",
+  "charset": "utf8mb4"
+}

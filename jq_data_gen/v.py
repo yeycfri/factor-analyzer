@@ -2,6 +2,7 @@
 """py3.7"""
 
 import datetime
+import json
 
 import mysql.connector
 import numpy as np
@@ -22,31 +23,34 @@ class Verifier(object):
         self.START = self.DTS[0]
         self.END = self.DTS[-1]
 
-        self.START_END = pd.read_sql('jq_start_end', self.ENGINE, columns=['ctime', 'code', 'start', 'end'],
+        self.START_END = pd.read_sql('jq_start_end', self.ENGINE, columns=['code', 'start_date', 'end_date', 'type'],
                                      index_col=['code'])
-        if self.START_END.ctime.max().date() != self.END:
-            raise ValueError("end date not match jq_start_end.")
-        self.START_END['start'] = self.START_END.apply(lambda x: x.start.date(), axis=1)
-        self.START_END['end'] = self.START_END.apply(lambda x: x.end.date(), axis=1)
-        self.STKS = sorted(self.START_END.index)
+        self.START_END['start_date'] = self.START_END.apply(lambda x: x.start_date.date(), axis=1)
+        self.START_END['end_date'] = self.START_END.apply(lambda x: x.end_date.date(), axis=1)
+        self.STKS = sorted(
+            self.START_END[(self.START_END.type == 'stock') & (self.START_END.start_date <= self.END)].index)
 
-    def get_start_end(self, stk):
-        return self.START_END.at[stk, 'start'], self.START_END.at[stk, 'end']
+    def get_start_end(self, target):
+        return self.START_END.at[target, 'start_date'], self.START_END.at[target, 'end_date']
 
     def get_stks(self, dt):
-        return list(self.START_END[(self.START_END.start <= dt) & (dt <= self.START_END.end)].index)
+        return list(self.START_END[(self.START_END.type == 'stock') & (self.START_END.start_date <= dt) & (
+                dt <= self.START_END.end_date)].index)
 
     def verify_daily(self):
-        """检查每只股票日期是否完整"""
+        """检查每只标的日期是否完整"""
 
         conn = mysql.connector.connect(**self.DB_CFG)
         cr = conn.cursor()
 
-        q = "SELECT `date` FROM jq_daily_post WHERE `code` = %s ORDER BY `date`;"
+        cr.execute("SELECT DISTINCT `code` FROM jq_index_daily;")
+        indices = [r[0] for r in cr.fetchall()]
+        print("indices: %d, self.STKS: %d" % (len(indices), len(self.STKS)))
+
+        q = "SELECT `date` FROM jq_stock_daily_post WHERE `code` = %s ORDER BY `date`;"
         for i, stk in enumerate(self.STKS):
             cr.execute(q, (stk,))
-            rs = cr.fetchall()
-            dts1 = [r[0] for r in rs]  # dts in db
+            dts1 = [r[0] for r in cr.fetchall()]  # dts in db
 
             start = self.START
             end = self.END
@@ -67,6 +71,30 @@ class Verifier(object):
                 print("%4d" % i, stk, "check")
         print("check %d stks." % len(self.STKS))
 
+        q = "SELECT `date` FROM jq_index_daily WHERE `code` = %s ORDER BY `date`;"
+        for i, stk in enumerate(indices):
+            cr.execute(q, (stk,))
+            dts1 = [r[0] for r in cr.fetchall()]  # dts in db
+
+            start = self.START
+            end = self.END
+            st, ed = self.get_start_end(stk)
+            if st > start:
+                start = st
+            if ed < end:
+                end = ed
+            dts2 = self.ALL_DTS[(start <= self.ALL_DTS) & (self.ALL_DTS <= end)]  # dts should
+
+            if dts1[0] != dts2[0]:
+                print("%4d" % i, stk, "start", dts1[0], dts2[0])
+            if dts1[-1] != dts2[-1]:
+                print("%4d" % i, stk, "end", dts1[-1], dts2[-1])
+            if len(dts1) != len(dts2):
+                print("%4d" % i, stk, "len error %d %d" % (len(dts1), len(dts2)))
+            if (i % 100) == 0:
+                print("%4d" % i, stk, "check")
+            print("%4d %s %s ~ %s check." % (i, stk, start, end))
+
         cr.close()
         conn.close()
 
@@ -85,7 +113,9 @@ class Verifier(object):
             if dts1[-1] != self.END:
                 print(index, "%s not to end %s." % (dts1[-1], self.END))
 
-            dts2 = self.ALL_DTS[(dts1[0] <= self.ALL_DTS) & (self.ALL_DTS <= dts1[-1])]
+            st, ed = self.get_start_end(index)
+            dts2 = self.ALL_DTS[(st <= self.ALL_DTS) & (self.ALL_DTS <= ed)]
+            print(index, "dts1: %d, dts2: %d" % (len(dts1), len(dts2)))
             if len(dts1) != len(dts2):
                 if len(dts1) > len(dts2):
                     tmp = set(dts1) - set(dts2)
@@ -94,11 +124,13 @@ class Verifier(object):
                 print(index, sorted(tmp))
 
             # check stks nums
-            size = int(index[2:])
+            cr.execute("SELECT `name` FROM jq_start_end WHERE `code` = %s;", (index,))
+            name = cr.fetchone()[0]
+            size = int(name[2:])
             for dt in dts1:
                 cr.execute('SELECT `code` FROM fa.jq_stock_index WHERE `date` = %s AND `index` = %s;', (dt, index))
                 stks = [r[0] for r in cr.fetchall()]
-                if len(stks) != size:
+                if (len(stks) > size) or (len(stks) < size - 2):
                     print(index, dt, size, len(stks))
 
             print(index, "check.")
@@ -161,6 +193,11 @@ class Verifier(object):
                 start = st
             if ed < end:
                 end = ed
+            t = self.DTS[(start <= self.DTS) & (self.DTS <= end)]
+            if len(t) == 0:
+                continue
+            start = t[0]
+            end = t[-1]
 
             df = pd.read_sql(
                 'SELECT `from_date`, `to_date`, `ind_type`, `ind_code` FROM fa.jq_stock_industry WHERE `code` = %s;',
@@ -192,15 +229,9 @@ class Verifier(object):
 
 
 if __name__ == "__main__":
-    db = {
-        'user': 'read',
-        'passwd': '4syTWNNV82hiJgq8dsminHgva',
-        'host': '172.16.16.3',
-        'port': 3306,
-        'db': 'fa',
-        'charset': 'utf8mb4'
-    }
-    v = Verifier(db, datetime.date(2005, 1, 1), datetime.date(2019, 3, 16))
+    with open("v.json", 'r') as f:
+        db = json.load(f)
+    v = Verifier(db, datetime.date(2005, 1, 1), datetime.date(2019, 3, 24))
     print("---------------------- daily -------------------------------------")
     v.verify_daily()
 
@@ -208,7 +239,7 @@ if __name__ == "__main__":
     v.verify_valuation()
 
     print("---------------------- stock index -------------------------------")
-    v.verify_stock_index(['SZ50', 'HS300', 'ZZ500'])
+    v.verify_stock_index(['000016.XSHG', '000300.XSHG', '000905.XSHG'])
 
     print("---------------------- industry ----------------------------------")
     v.verify_industry(['zjw', 'sw_l1', 'sw_l2', 'sw_l3', 'jq_l1', 'jq_l2'])
