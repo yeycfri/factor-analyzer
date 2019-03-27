@@ -14,7 +14,7 @@ import seaborn as sns
 from scipy import stats
 
 import src.tool as tool
-from src.data import LocalBasicData
+from src.data import BasicData
 
 warnings.filterwarnings('ignore')
 
@@ -27,9 +27,10 @@ class Analyzer(object):
     }
 
     def __init__(self, basic_data, **kwargs):
-        if not isinstance(basic_data, LocalBasicData):
+        if not isinstance(basic_data, BasicData):
             raise TypeError('Basic Data Impl Error.')
         self.bdata = basic_data
+        self.style = None
         self.read_style()
 
         self.factor_name = kwargs.get('factor_name', self.cfg['factor_name'])
@@ -60,33 +61,37 @@ class Analyzer(object):
 
     def analyze(self):
 
+        self.bdata.connect()
+
         # 1. 统计性质
         # 1.a. 因子分布和正态转换
         self.factor_dist()
         # 1.b. 因子覆盖率
         self.factor_coverage()
         # 1.c. 因子自相关性
-        self.factor_self_corr()
+        self.factor_self_corr(interval=20)
 
         # 2. Alpha
         # 2.a. 分位回测
-        self.alpha_deciles_backtest()
+        self.alpha_deciles_backtest(hold=20)
         # 2.b. IC测试
-        self.alpha_ic_test([1, 20, 60])
+        self.alpha_ic_test([20, 40, 60])
 
         # 3. Turnover
-        self.turnover([1, 20, 60])
+        self.turnover([20, 40, 60])
 
         # 4. 因子衰减分析
         # 4.a. 时间衰减
         self.weaken_time()
         # 4.b. 规模衰减
-        self.weaken_mkt_cap()
+        self.weaken_mkt_cap(interval=20)
         # 4.c. 行业分析
-        self.weaken_industry()
+        self.weaken_industry(ind_type='zjw')
 
         # 5. 因子情境分析
         self.scenario_analyze(self._calc_rank_IC())
+
+        self.bdata.close()
 
     def factor_dist(self, date=None):
         """1.a 因子分布和正态转换
@@ -305,16 +310,16 @@ class Analyzer(object):
         pic['IC > 0'] = mkt_cap_ic[mkt_cap_ic > 0].count() / np.float64(len(mkt_cap_ic))
         self.show_groups_IC('mkt_cap', pic)
 
-    def weaken_industry(self):
+    def weaken_industry(self, ind_type='zjw'):
         """4.c 行业分析"""
 
-        ind_ic = self._calc_industry_rank_IC()
+        ind_ic = self._calc_industry_rank_IC(ind_type)
         tmp = pd.DataFrame(np.nan, index=ind_ic.columns, columns=['IC Mean', 'IC Std', 'IC > 0'])
         tmp['IC Mean'] = ind_ic.mean(skipna=True)
         tmp['IC Std'] = ind_ic.std(skipna=True)
         tmp['IC > 0'] = ind_ic[ind_ic > 0].count() / ind_ic.count()
         tmp['ind_code'] = tmp.index
-        tmp['ind_name'] = self.bdata.zjw_info['name']
+        tmp['ind_name'] = self.bdata.get_ind_info(ind_type)['name']
         tmp['ind'] = tmp.apply(lambda x: '%s-%s' % (x.ind_code, x.ind_name), axis=1)
         tmp.set_index('ind', inplace=True)
         self.show_groups_IC('zjw industry ascending', tmp.sort_values('IC Mean', ascending=True)[:10],
@@ -354,7 +359,7 @@ class Analyzer(object):
             ax1 = df.plot(kind='barh', y=['IC Mean'], grid=True, ax=axes[0], legend=False, title='IC Mean', fontsize=12)
             ax2 = df.plot(kind='barh', y=['IC Std'], grid=True, ax=axes[1], legend=False, title='IC Std')
             ax3 = df.plot(kind='barh', y=['IC > 0'], grid=True, ax=axes[2], legend=False, title='IC > 0')
-            for k, v in sidx.iteritems():
+            for k, v in sidx.items():
                 c = colorset.pop(0)
                 for i in v:
                     ax1.patches[i].set_color(c)
@@ -428,9 +433,9 @@ class Analyzer(object):
         plt.show()
 
     def _deciles_stks(self, dt, i_deciles, deciles, ascending):
-        stks = self.bdata.get_stk_pool(dt, True)
+        stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
         dt_factor = self.factor.loc[dt, stks].dropna().sort_values(ascending=ascending)
-        s = len(dt_factor) / deciles
+        s = len(dt_factor) // deciles
         return list(dt_factor[s * (i_deciles - 1):s * i_deciles].index)
 
     def _calc_deciles_rtn(self, interval=20, i_deciles=1, deciles=10, ascending=True):
@@ -465,15 +470,11 @@ class Analyzer(object):
         for i in range(1, deciles + 1):
             rslt[i] = pd.DataFrame(np.nan, index=tool.get_period_between(start, end), columns=['rtn', 'num'])
 
-        self.bdata.connect()
         for dt in dt_range:
             dt2 = tool.get_relative_day(dt, interval - 1, cut_to_today=True)
-            if domain is None:
-                all_stks = self.bdata.get_stk_pool(dt, filter_st=True)
-            else:
-                all_stks = self.bdata.get_index_stk(dt, domain)
+            all_stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=domain)
             dt_factor = self.factor.loc[dt, all_stks].dropna().sort_values(ascending=ascending)
-            s = len(dt_factor) / deciles
+            s = len(dt_factor) // deciles
             for i in range(1, deciles + 1):
                 stks = list(dt_factor[s * (i - 1):s * i].index)
                 rtn = self.bdata.get_stks_rtn_between(dt, dt2, stks)
@@ -484,12 +485,10 @@ class Analyzer(object):
                 rslt[i].loc[dt:dt2, 'rtn'] = daily_rtn
                 rslt[i].loc[dt:dt2, 'num'] = len(stks)
 
-        self.bdata.close()
         return rslt
 
     def _calc_factor_coverage(self, domain):
         c = pd.Series(index=self.factor.index)
-        self.bdata.connect()
         for i in c.index:
             if domain is None:
                 c[i] = 1. * self.factor.loc[i].count() / len(self.bdata.get_all_stk(i))
@@ -500,7 +499,6 @@ class Analyzer(object):
                     c[i] = np.nan
                 else:
                     c[i] = 1. * len(set(tmp.index) & set(index_stks)) / len(index_stks)
-        self.bdata.close()
         return c
 
     def _calc_rank_IC(self, hold=1, delay=0):
@@ -508,7 +506,7 @@ class Analyzer(object):
         df = pd.DataFrame(np.nan, index=dt_range, columns=['IC', 'pValue'])
 
         for dt in dt_range:
-            stks = self.bdata.get_stk_pool(dt)
+            stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
             factor = self.factor.loc[dt, stks].dropna()
             stks = list(factor.index)
             dt1 = tool.get_relative_day(dt, delay, True)
@@ -525,10 +523,10 @@ class Analyzer(object):
         df = pd.DataFrame(np.nan, index=dt_range, columns=range(1, deciles + 1))
 
         for dt in dt_range:
-            stks = self.bdata.get_stk_pool(dt)
+            stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
             factor = self.factor.loc[dt, stks].dropna()
             stks = list(factor.index)
-            mkt_cap = self.bdata.get_stks_mkt_cap(dt, stks).dropna().sort_values(ascending=True)
+            mkt_cap = self.bdata.get_daily_mkt_cap(dt)[stks].dropna().sort_values(ascending=True)
             dt2 = tool.get_relative_day(dt, interval - 1, True)
             for i, i1, i2 in tool.gen_indices(mkt_cap.size, deciles):
                 stocks = list(mkt_cap[i1:i2].index)
@@ -546,19 +544,19 @@ class Analyzer(object):
 
         return ic
 
-    def _calc_industry_rank_IC(self):
+    def _calc_industry_rank_IC(self, ind_type):
         dt_range = tool.get_period_between(self.start_dt, self.end_dt)
-        df = pd.DataFrame(np.nan, index=dt_range, columns=self.bdata.zjw_info.index)
+        df = pd.DataFrame(np.nan, index=dt_range, columns=self.bdata.get_ind_info(ind_type).index)
 
         for dt in dt_range:
-            stks = self.bdata.get_stk_pool(dt)
+            stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
             factor = self.factor.loc[dt, stks].dropna()
             stks = set(factor.index)
             rtn = self.bdata.get_stks_rtn(dt, stks)
 
-            ind_stk = self.bdata.get_ind_stk(dt)
-            for ind in set(ind_stk.index):
-                istks = stks & set(ind_stk.loc[ind].code)
+            ind_stk = self.bdata.get_ind_stk(dt, ind_type)
+            for ind in ind_stk:
+                istks = stks & set(ind_stk[ind])
                 if len(istks) < 10:
                     continue
                 df.at[dt, ind], _ = stats.spearmanr(rtn[istks], factor[istks], nan_policy='raise')

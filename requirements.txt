@@ -5,5 +5,6 @@ matplotlib>=2.2
 seaborn
 scipy
 mysql-connector-python
+mysqlclient
 SQLAlchemy
 six

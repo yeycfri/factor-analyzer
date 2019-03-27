@@ -10,7 +10,7 @@ from scipy import stats
 
 import src.tool as tool
 from src.analyzer import Analyzer
-from src.data import LocalBasicData
+from src.data import BasicData
 
 
 class MFAnalyzer(object):
@@ -22,7 +22,7 @@ class MFAnalyzer(object):
     }
 
     def __init__(self, basic_data, **kwargs):
-        if not isinstance(basic_data, LocalBasicData):
+        if not isinstance(basic_data, BasicData):
             raise TypeError('Basic Data Impl Error.')
         self.bdata = basic_data
         self.start_dt = self.bdata.start
@@ -145,7 +145,7 @@ class MFAnalyzer(object):
         :return stks: list of stocks
         """
 
-        stks = self.bdata.get_stk_pool(dt, filter_st=True)
+        stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
         dt_factor1 = self.factor[f1['name']].loc[dt, stks].dropna().sort_values(ascending=f1['ascending'])
         dt_factor2 = self.factor[f2['name']].loc[dt, stks].dropna().sort_values(ascending=f2['ascending'])
 
