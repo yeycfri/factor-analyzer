@@ -69,7 +69,7 @@ class MFAnalyzer(object):
         return df
 
     def two_factor_backtest(self, f1, f2, type_, start=None, end=None, hold=1, benchmark='SZZS', logy=False,
-                            filter_paused=True, filter_st=True, domain=None, stks_func=None):
+                            filter_paused=True, filter_st=True, domain=None, fig=True, stks_func=None):
         self.get_factor(f1['name'])
         self.get_factor(f2['name'])
 
@@ -92,8 +92,8 @@ class MFAnalyzer(object):
 
         start, end = tool.smaller_date_period(*date_periods)
         brtn = brtn[start:end]
-        print('Backtest from %s to %s.' % (start.date(), tool.get_trd_day_behind(end).date()))
-        print(u'基准: %s, 选股范围: %s' % (benchmark, domain))
+        print('%s-%s-%s Backtest from %s to %s, 基准: %s, 选股: %s' % (
+            f1['name'], f2['name'], type_, start.date(), tool.get_trd_day_behind(end).date(), benchmark, domain))
 
         df = self._calc_deciles_rtn(f1, f2, type_, start, end, hold, filter_paused, filter_st, domain, stks_func)
         ToRtn, AnRtn, Sharpe, Alpha, Beta, Sortino, MaxDrawdown, from_, to_ = tool.calc_risk_indicator(df.rtn, brtn)
@@ -106,7 +106,35 @@ class MFAnalyzer(object):
                     '%.3f' % df.turnover.mean(), '%.3f' % df.num.mean()])
         print(pt)
 
-        tool.plot_net_value(df.rtn, brtn, benchmark, logy)
+        if fig:
+            tool.plot_net_value(df.rtn, brtn, benchmark, logy)
+        return df.rtn, brtn, AnRtn, Sharpe
+
+    def multi_two(self, ftest, fs, type_, start=None, end=None, hold=1, benchmark='SZZS', logy=False,
+                  filter_paused=True, filter_st=True, domain=None, stks_func=None):
+        f1, f2, r, b, a, s = None, None, None, None, None, None
+        for v in fs:
+            r1, b1, a1, s1 = self.two_factor_backtest(ftest, v, type_, start, end, hold, benchmark, logy, filter_paused,
+                                                      filter_st, domain, fig=False, stks_func=stks_func)
+            print("-----------------------------------------------------------------------------------------------")
+            if a is None:
+                f1, f2, r, b, a, s = ftest, v, r1, b1, a1, s1
+                continue
+            if a1 > a:
+                f1, f2, r, b, a, s = ftest, v, r1, b1, a1, s1
+        if type_ == 'sort_on_sort':
+            for v in fs:
+                r1, b1, a1, s1 = self.two_factor_backtest(v, ftest, type_, start, end, hold, benchmark, logy,
+                                                          filter_paused, filter_st, domain, fig=False,
+                                                          stks_func=stks_func)
+                print("-----------------------------------------------------------------------------------------------")
+                if a1 > a:
+                    f1, f2, r, b, a, s = v, ftest, r1, b1, a1, s1
+        print("Best is %s-%s-%s, AnnualRtn: %.2f%%, Sharpe: %.3f" % (f1['name'], f2['name'], type_, a * 100, s))
+        tool.plot_net_value(r, b, benchmark, logy)
+
+    def double_sorts(self):
+        pass
 
     def _calc_deciles_rtn(self, f1, f2, type_, start, end, interval=10,
                           filter_paused=True, filter_st=True, domain=None, stks_func=None):
