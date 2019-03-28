@@ -5,6 +5,7 @@ import json
 
 import matplotlib.pyplot as plt
 import pandas as pd
+import prettytable
 from six import string_types
 
 
@@ -274,11 +275,10 @@ def calc_turnover(pstn1, pstn2):
     return trdval / totval / 2
 
 
-def sorted_group_map_score(sorted, groups):
-    s = len(sorted) / groups
-    tmp = pd.Series(index=sorted.index)
-    for i in range(1, 1 + groups):
-        tmp[sorted[s * (i - 1):s * i].index] = i
+def sorted_map_score(dt_factor, deciles):
+    tmp = pd.Series(index=dt_factor.index)
+    for i, i1, i2 in gen_indices(dt_factor.size, deciles):
+        tmp[dt_factor[i1:i2].index] = i
     return tmp
 
 
@@ -307,3 +307,32 @@ def gen_indices(n, d):
     s = n / float(d)
     for i in range(1, d + 1):
         yield i, int(s * (i - 1) + 0.5), int(s * i + 0.5)
+
+
+def show_corr(interval, df, figsize=(16, 5)):
+    corr_name = df.columns[0]
+    corr = df[corr_name]
+    pv = df['pValue']
+    df['%s-MA20' % corr_name] = df[corr_name].rolling(20).mean()
+
+    fig, ax = plt.subplots()
+    df.plot(kind='line', y=[corr_name, '%s-MA20' % corr_name], ax=ax, grid=True, figsize=figsize)
+    plt.show()
+
+    pt = prettytable.PrettyTable(['Field1', 'Value1', 'Field2', 'Value2'], hrules=prettytable.ALL)
+    pt.add_row(['%s Mean' % corr_name, corr.mean(), 'P-Value Mean', pv.mean()])
+    pt.add_row(['%s Abs Mean' % corr_name, corr.abs().mean(),
+                'P-Value < 0.05', 1. * pv[pv < 0.05].count() / pv.count()])
+    pt.add_row(['%s Std' % corr_name, corr.std(), 'P-Value > 0.05', 1. * pv[pv > 0.05].count() / pv.count()])
+    pt.add_row(['%s > 0' % corr_name, 1. * corr[corr > 0].count() / corr.count(),
+                '%s Mean / %s Std' % (corr_name, corr_name), corr.mean() / corr.std()])
+    pt.add_row(['%s < 0' % corr_name, 1. * corr[corr < 0].count() / corr.count(), '', ''])
+    pt.align['Field1'] = 'l'
+    pt.align['Value1'] = 'r'
+    pt.align['Field2'] = 'l'
+    pt.align['Value2'] = 'r'
+    pt.float_format = '.3'
+
+    print('%s calc interval %d from %s ~ %s, total %d periods.' % (
+        corr_name, interval, df.index[0].date(), df.index[-1].date(), len(df)))
+    print(pt)

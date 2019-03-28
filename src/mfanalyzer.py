@@ -9,7 +9,6 @@ import prettytable
 from scipy import stats
 
 import src.tool as tool
-from src.analyzer import Analyzer
 from src.data import BasicData
 
 
@@ -49,7 +48,7 @@ class MFAnalyzer(object):
 
     def two_factor_corr(self, fname1, fname2, interval):
         df = self._calc_factors_corr(fname1, fname2, interval)
-        Analyzer.showIC(interval, df)
+        tool.show_corr(interval, df)
 
     def _calc_factors_corr(self, fname1, fname2, interval=20):
         self.get_factor(fname1)
@@ -58,7 +57,7 @@ class MFAnalyzer(object):
                                                   (self.factor[fname2].index[0], self.factor[fname2].index[-1])])
 
         dt_range = tool.get_period_between(st_dt, ed_dt, interval=interval)
-        df = pd.DataFrame(np.nan, index=dt_range, columns=['IC', 'pValue'])
+        df = pd.DataFrame(np.nan, index=dt_range, columns=['%s_%s_corr' % (fname1, fname2), 'pValue'])
 
         for dt in dt_range:
             f1 = self.factor[fname1].loc[dt].dropna()
@@ -113,6 +112,7 @@ class MFAnalyzer(object):
         dt_range = tool.get_period_between(start, end, interval=interval)
         df = pd.DataFrame(np.nan, index=tool.get_period_between(start, end), columns=['rtn', 'turnover', 'num'])
 
+        self.bdata.connect()
         pstn = pd.Series()
         for dt in dt_range:
             old_pstn = pstn
@@ -131,6 +131,7 @@ class MFAnalyzer(object):
             df.loc[dt:dt2, 'turnover'] = 0
 
             df.loc[dt, 'turnover'] = tool.calc_turnover(old_pstn, pstn)
+        self.bdata.close()
 
         return df
 
@@ -150,21 +151,21 @@ class MFAnalyzer(object):
         dt_factor2 = self.factor[f2['name']].loc[dt, stks].dropna().sort_values(ascending=f2['ascending'])
 
         if type_ == 'intersection':
-            s1 = len(dt_factor1) / f1['deciles']
-            s2 = len(dt_factor2) / f2['deciles']
+            s1 = len(dt_factor1) // f1['deciles']
+            s2 = len(dt_factor2) // f2['deciles']
             return list(set(dt_factor1[s1 * (f1['i_deciles'] - 1):s1 * f1['i_deciles']].index) & set(
                 dt_factor2[s2 * (f2['i_deciles'] - 1):s2 * f2['i_deciles']].index))
         if type_ == 'sort_on_sort':
-            s1 = len(dt_factor1) / f1['deciles']
+            s1 = len(dt_factor1) // f1['deciles']
             stks = dt_factor1[s1 * (f1['i_deciles'] - 1):s1 * f1['i_deciles']].index
             dt_factor2 = dt_factor2[stks].dropna().sort_values(ascending=f2['ascending'])
-            s2 = len(dt_factor2) / f2['deciles']
+            s2 = len(dt_factor2) // f2['deciles']
             return list(dt_factor2[s2 * (f2['i_deciles'] - 1):s2 * f2['i_deciles']].index)
         if type_ == 'score_addition':
-            tmp1 = tool.sorted_group_map_score(dt_factor1, f1['deciles'])
-            tmp2 = tool.sorted_group_map_score(dt_factor2, f2['deciles'])
+            tmp1 = tool.sorted_map_score(dt_factor1, f1['deciles'])
+            tmp2 = tool.sorted_map_score(dt_factor2, f2['deciles'])
             combined = (tmp1 + tmp2).dropna().sort_values(ascending=f1['ascending'])
-            s = combined.size / f1['deciles']
+            s = combined.size // f1['deciles']
             return list(combined[:s].index)
 
     def get_factor(self, name):
