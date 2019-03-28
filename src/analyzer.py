@@ -136,15 +136,17 @@ class Analyzer(object):
         axes[2].set_xlabel('')
         plt.show()
 
-    def factor_coverage(self, filter_paused, filter_st, domain):
+    def factor_coverage(self, filter_paused, filter_st, domain, filter_new=250, stks_func=None):
         """1.b 因子覆盖率
 
         domain: None-全体A股, SZ50, HS300, ZZ500
         以及指数用'+'组合, 例: HS300+ZZ500
         当选择指数及指数组合时，先与指数样本股取交集，再计算覆盖率
+        filter_new: None: 不剔除新股，int： 剔除上市未满 int 天的新股
+        stks_func: 自定义每日选股函数，func(dt, *args, **kwargs) { return list of codes }
         """
 
-        c = self._calc_factor_coverage(filter_paused, filter_st, domain)
+        c = self._calc_factor_coverage(filter_paused, filter_st, domain, filter_new, stks_func)
 
         fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(16, 5))
         c.index.name = None
@@ -166,7 +168,7 @@ class Analyzer(object):
         tool.show_corr(interval, self._calc_self_correlation(interval))
 
     def alpha_deciles_backtest(self, start=None, end=None, hold=1, deciles=5, ascending=True, benchmark='SZZS',
-                               filter_paused=True, filter_st=True, domain=None, logy=False):
+                               logy=False, filter_paused=True, filter_st=True, domain=None, stks_func=None):
         """2.a 分位测试
 
         start: None-默认最长回测
@@ -175,10 +177,11 @@ class Analyzer(object):
         deciles: 平均分几组回测
         ascending: 因子排序方式，升序？降序？因为选取第一分组作曲线，排序方式决定了作的图是最差分组还是最好分组
         benchmark: SZZS(上证指数)，SZCZ(深证成指)，ZXBZ(中小板指)，CYBZ(创业板指)，SZ50，HS300，ZZ500
+        logy: 纵坐标是否采用对数轴
         filter_paused: 剔除停牌股
         filter_st: 剔除ST股
         domain: 回测的选股范围，None-全体A股, SZ50, HS300, ZZ500, 以及三个指数以'+'组合
-        logy: 纵坐标是否采用对数轴
+        stks_func: 自定义每日选股函数，func(dt, *args, **kwargs) { return list of codes }
         """
 
         brtn = self.bdata.get_bench_rtn_between(self.start_dt, self.end_dt, benchmark).dropna()
@@ -201,7 +204,8 @@ class Analyzer(object):
         print(u'基准: %s, 选股范围: %s' % (benchmark, domain))
 
         # 分位回测，计算风险指标
-        rslt = self._calc_all_deciles_rtn(start, end, hold, deciles, ascending, filter_paused, filter_st, domain)
+        rslt = self._calc_all_deciles_rtn(start, end, hold, deciles, ascending,
+                                          filter_paused, filter_st, domain, stks_func)
         risk = pd.DataFrame(columns=['TotalRtn', 'AnnualRtn', 'Sharpe', 'Alpha', 'Beta',
                                      'Sortino', 'MaxDrawDown', 'from_', 'to'])
         for i in range(1, deciles + 1):
@@ -233,13 +237,13 @@ class Analyzer(object):
 
         tool.plot_net_value(rslt[1].rtn, brtn, benchmark, logy)
 
-    def alpha_ic_test(self, hold_seq, delay):
+    def alpha_ic_test(self, hold_seq, delay, stks_func=None):
         """2.b IC测试"""
 
         for i in hold_seq:
-            tool.show_corr(i, self._calc_rank_IC(hold=i, delay=delay))
+            tool.show_corr(i, self._calc_rank_IC(hold=i, delay=delay, stks_func=stks_func))
 
-    def turnover(self, hold_seq, deciles, ascending):
+    def turnover(self, hold_seq, deciles, ascending, stks_func=None):
         """3. Turnover"""
 
         while len(hold_seq) != 0:
@@ -247,7 +251,7 @@ class Analyzer(object):
             fig, axes = plt.subplots(ncols=3, nrows=1, figsize=(16, 5))
             c = []
             for i, v in enumerate(hold_seq[:3]):
-                t = self._calc_deciles_rtn(v, 1, deciles, ascending)
+                t = self._calc_deciles_rtn(v, 1, deciles, ascending, stks_func)
                 t['date'] = t.index
                 t.plot(kind='scatter', grid=True, ax=axes[i], x=['date'], y=['turnover'], title='hold %d' % v)
 
@@ -261,16 +265,17 @@ class Analyzer(object):
 
             hold_seq = hold_seq[3:]
 
-    def weaken_time(self, delay_seq, hold_seq):
+    def weaken_time(self, delay_seq, hold_seq, stks_func=None):
         """4.a 时间衰减
 
         :param delay_seq: list of int
         :param hold_seq: list of int
+        :param stks_func: func
         """
 
         delay_seq = sorted(delay_seq)
         hold_seq = sorted(hold_seq)
-        time_ic = self._time_weaken(delay_seq, hold_seq)
+        time_ic = self._time_weaken(delay_seq, hold_seq, stks_func)
 
         print('%d-delay, test hold' % delay_seq[0])
         test_hold = pd.DataFrame(np.nan, index=hold_seq, columns=['IC Mean', 'IC Std', 'IC > 0'])
@@ -302,11 +307,11 @@ class Analyzer(object):
         axes.set_title('delay-hold IC mean heatmap', fontsize=18)
         plt.show()
 
-    def weaken_mkt_cap(self, deciles, interval):
+    def weaken_mkt_cap(self, deciles, interval, stks_func=None):
         """4.b 规模衰减"""
 
         print(u'按市值从小到大分 %d 组，计算 %d 日IC' % (deciles, interval))
-        mkt_cap_ic = self._scale_weaken(deciles, interval)
+        mkt_cap_ic = self._scale_weaken(deciles, interval, stks_func)
         print(u'总共 %d 期' % len(mkt_cap_ic))
         pic = pd.DataFrame(index=mkt_cap_ic.columns)
         pic['IC Mean'] = mkt_cap_ic.mean()
@@ -314,14 +319,15 @@ class Analyzer(object):
         pic['IC > 0'] = mkt_cap_ic[mkt_cap_ic > 0].count() / np.float64(len(mkt_cap_ic))
         self.show_groups_IC('mkt_cap group', pic)
 
-    def weaken_industry(self, ind_type, interval):
+    def weaken_industry(self, ind_type, interval, stks_func=None):
         """4.c 行业分析
 
         :param ind_type: string of 'zjw', 'jq_l1', 'jq_l2', 'sw_l1', 'sw_l2', 'sw_l3'
         :param interval: int
+        :param stks_func: func
         """
 
-        ind_ic = self._calc_industry_rank_IC(ind_type, interval)
+        ind_ic = self._calc_industry_rank_IC(ind_type, interval, stks_func)
         tmp = pd.DataFrame(np.nan, index=ind_ic.columns, columns=['IC Mean', 'IC Std', 'IC > 0'])
         tmp['IC Mean'] = ind_ic.mean(skipna=True)
         tmp['IC Std'] = ind_ic.std(skipna=True)
@@ -415,23 +421,24 @@ class Analyzer(object):
 
         plt.show()
 
-    def _deciles_stks(self, dt, i_deciles, deciles, ascending):
-        stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
-        dt_factor = self.factor.loc[dt, stks].dropna().sort_values(ascending=ascending)
-        s = len(dt_factor) // deciles
-        return list(dt_factor[s * (i_deciles - 1):s * i_deciles].index)
-
-    def _calc_deciles_rtn(self, interval, i_deciles, deciles, ascending):
+    def _calc_deciles_rtn(self, interval, i_deciles, deciles, ascending, stks_func=None):
         dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval=interval)
         df = pd.DataFrame(np.nan, index=tool.get_period_between(self.start_dt, self.end_dt),
                           columns=['rtn', 'turnover', 'num'])
+
+        if stks_func is None:
+            stks_func = self.bdata.get_daily_stks
 
         self.bdata.connect()
         pstn = pd.Series()
         for dt in dt_range:
             old_pstn = pstn
 
-            stks = self._deciles_stks(dt, i_deciles, deciles, ascending)
+            stks = stks_func(dt, filter_paused=True, filter_st=True, domain=None)
+            dt_factor = self.factor.loc[dt, stks].dropna().sort_values(ascending=ascending)
+            s = len(dt_factor) // deciles
+            stks = list(dt_factor[s * (i_deciles - 1):s * i_deciles].index)
+
             dt2 = tool.get_relative_day(dt, interval - 1, cut_to_today=True)
             rtn = self.bdata.get_stks_rtn_between(dt, dt2, stks)
             pstn = rtn.prod()
@@ -448,16 +455,20 @@ class Analyzer(object):
         self.bdata.close()
         return df
 
-    def _calc_all_deciles_rtn(self, start, end, interval, deciles, ascending, filter_paused, filter_st, domain):
+    def _calc_all_deciles_rtn(self, start, end, interval, deciles, ascending,
+                              filter_paused, filter_st, domain, stks_func=None):
         dt_range = tool.get_period_between(start, end, interval)
         rslt = dict()
         for i in range(1, deciles + 1):
             rslt[i] = pd.DataFrame(np.nan, index=tool.get_period_between(start, end), columns=['rtn', 'num'])
 
+        if stks_func is None:
+            stks_func = self.bdata.get_daily_stks
+
         self.bdata.connect()
         for dt in dt_range:
             dt2 = tool.get_relative_day(dt, interval - 1, cut_to_today=True)
-            all_stks = self.bdata.get_daily_stks(dt, filter_paused, filter_st, domain)
+            all_stks = stks_func(dt, filter_paused=filter_paused, filter_st=filter_st, domain=domain)
             dt_factor = self.factor.loc[dt, all_stks].dropna().sort_values(ascending=ascending)
             for i, i1, i2 in tool.gen_indices(dt_factor.size, deciles):
                 stks = list(dt_factor[i1:i2].index)
@@ -471,11 +482,13 @@ class Analyzer(object):
         self.bdata.close()
         return rslt
 
-    def _calc_factor_coverage(self, filter_paused, filter_st, domain):
+    def _calc_factor_coverage(self, filter_paused, filter_st, domain, filter_new=250, stks_func=None):
+        if stks_func is None:
+            stks_func = self.bdata.get_daily_stks
         c = pd.Series(index=self.factor.index)
         self.bdata.connect()
         for i in c.index:
-            stks = self.bdata.get_daily_stks(i, filter_paused, filter_st, domain)
+            stks = stks_func(i, filter_paused=filter_paused, filter_st=filter_st, domain=domain, filter_new=filter_new)
             if len(stks) == 0:
                 c[i] = np.nan
                 continue
@@ -483,13 +496,16 @@ class Analyzer(object):
         self.bdata.close()
         return c
 
-    def _calc_rank_IC(self, hold, delay):
+    def _calc_rank_IC(self, hold, delay, stks_func=None):
         dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval=hold + delay)
         df = pd.DataFrame(np.nan, index=dt_range, columns=['IC', 'pValue'])
 
+        if stks_func is None:
+            stks_func = self.bdata.get_daily_stks
+
         self.bdata.connect()
         for dt in dt_range:
-            stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
+            stks = stks_func(dt, filter_paused=True, filter_st=True, domain=None)
             factor = self.factor.loc[dt, stks].dropna()
             stks = list(factor.index)
             dt1 = tool.get_relative_day(dt, delay, True)
@@ -499,15 +515,18 @@ class Analyzer(object):
         self.bdata.close()
         return df
 
-    def _scale_weaken(self, deciles, interval):
+    def _scale_weaken(self, deciles, interval, stks_func=None):
         """"Ascending sort by market cap, divide to groups"""
 
         dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval)
         df = pd.DataFrame(np.nan, index=dt_range, columns=range(1, deciles + 1))
 
+        if stks_func is None:
+            stks_func = self.bdata.get_daily_stks
+
         self.bdata.connect()
         for dt in dt_range:
-            stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
+            stks = stks_func(dt, filter_paused=True, filter_st=True, domain=None)
             factor = self.factor.loc[dt, stks].dropna()
             stks = list(factor.index)
             mkt_cap = self.bdata.get_daily_mkt_cap(dt)[stks].dropna().sort_values(ascending=True)
@@ -519,22 +538,25 @@ class Analyzer(object):
         self.bdata.close()
         return df
 
-    def _time_weaken(self, delay, hold):
+    def _time_weaken(self, delay, hold, stks_func):
         ic = dict()
         for i in delay:
             ic[i] = dict()
             for j in hold:
-                ic[i][j] = self._calc_rank_IC(hold=j, delay=i)
+                ic[i][j] = self._calc_rank_IC(hold=j, delay=i, stks_func=stks_func)
 
         return ic
 
-    def _calc_industry_rank_IC(self, ind_type, interval):
+    def _calc_industry_rank_IC(self, ind_type, interval, stks_func=None):
         dt_range = tool.get_period_between(self.start_dt, self.end_dt, interval)
         df = pd.DataFrame(np.nan, index=dt_range, columns=self.bdata.get_ind_info(ind_type).index)
 
+        if stks_func is None:
+            stks_func = self.bdata.get_daily_stks
+
         self.bdata.connect()
         for dt in dt_range:
-            stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
+            stks = stks_func(dt, filter_paused=True, filter_st=True, domain=None)
             factor = self.factor.loc[dt, stks].dropna()
             stks = set(factor.index)
             dt2 = tool.get_relative_day(dt, interval - 1, True)

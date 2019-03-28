@@ -69,7 +69,7 @@ class MFAnalyzer(object):
         return df
 
     def two_factor_backtest(self, f1, f2, type_, start=None, end=None, hold=1, benchmark='SZZS', logy=False,
-                            domain=None):
+                            filter_paused=True, filter_st=True, domain=None, stks_func=None):
         self.get_factor(f1['name'])
         self.get_factor(f2['name'])
 
@@ -95,7 +95,7 @@ class MFAnalyzer(object):
         print('Backtest from %s to %s.' % (start.date(), tool.get_trd_day_behind(end).date()))
         print(u'基准: %s, 选股范围: %s' % (benchmark, domain))
 
-        df = self._calc_deciles_rtn(f1, f2, type_, start, end, hold)
+        df = self._calc_deciles_rtn(f1, f2, type_, start, end, hold, filter_paused, filter_st, domain, stks_func)
         ToRtn, AnRtn, Sharpe, Alpha, Beta, Sortino, MaxDrawdown, from_, to_ = tool.calc_risk_indicator(df.rtn, brtn)
 
         # table of risk indicators
@@ -108,16 +108,20 @@ class MFAnalyzer(object):
 
         tool.plot_net_value(df.rtn, brtn, benchmark, logy)
 
-    def _calc_deciles_rtn(self, f1, f2, type_, start, end, interval=10):
+    def _calc_deciles_rtn(self, f1, f2, type_, start, end, interval=10,
+                          filter_paused=True, filter_st=True, domain=None, stks_func=None):
         dt_range = tool.get_period_between(start, end, interval=interval)
         df = pd.DataFrame(np.nan, index=tool.get_period_between(start, end), columns=['rtn', 'turnover', 'num'])
+
+        if stks_func is None:
+            stks_func = self.bdata.get_daily_stks
 
         self.bdata.connect()
         pstn = pd.Series()
         for dt in dt_range:
             old_pstn = pstn
 
-            stks = self.stks_func(dt, f1, f2, type_)
+            stks = self.get_two_factor_combination(dt, f1, f2, type_, filter_paused, filter_st, domain, stks_func)
             dt2 = tool.get_relative_day(dt, interval - 1, cut_to_today=True)
             rtn = self.bdata.get_stks_rtn_between(dt, dt2, stks)
             pstn = rtn.prod()
@@ -135,18 +139,22 @@ class MFAnalyzer(object):
 
         return df
 
-    def stks_func(self, dt, f1, f2, type_):
-        """双因子分别排序，两个分位取交集
+    def get_two_factor_combination(self, dt, f1, f2, type_, filter_paused, filter_st, domain, stks_func):
+        """双因子三种组合方式
 
         :param dt: trade day
         :param f1: factor, e.g. {'name': 'pe', 'ascending': False, 'i_deciles': 1, 'deciles': 10}
         :param f2: factor, e.g. {'name': 'pe', 'ascending': False, 'i_deciles': 1, 'deciles': 10}
         :param type_: select type: intersection, sort_on_sort, score_addition
+        :param filter_paused: bool
+        :param filter_st: bool
+        :param domain: str
+        :param stks_func: daily stks select function func(dt, *args, **kwargs) {return list of codes}
 
         :return stks: list of stocks
         """
 
-        stks = self.bdata.get_daily_stks(dt, filter_paused=True, filter_st=True, domain=None)
+        stks = stks_func(dt, filter_paused=filter_paused, filter_st=filter_st, domain=domain)
         dt_factor1 = self.factor[f1['name']].loc[dt, stks].dropna().sort_values(ascending=f1['ascending'])
         dt_factor2 = self.factor[f2['name']].loc[dt, stks].dropna().sort_values(ascending=f2['ascending'])
 
