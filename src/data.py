@@ -44,10 +44,11 @@ class BasicData(ABC):
         pass
 
     @abstractmethod
-    def get_daily_stks(self, dt, filter_paused, filter_st, domain):
+    def get_daily_stks(self, dt, filter_paused, filter_st, domain, filter_new=250):
         """
 
         :param dt: datetime.datetime
+        :param filter_new: None or int
         :param filter_paused: bool
         :param filter_st: bool
         :param domain: None, or like 'SZ50+HS300'
@@ -168,10 +169,11 @@ class SQLBasicData(BasicData):
     def get_start_end(self, target):
         return self._start_end.at[target, "start_date"], self._start_end.at[target, "end_date"]
 
-    def get_daily_stks(self, dt, filter_paused, filter_st, domain):
-        # TODO 剔除新股
-
-        sql = "SELECT `code` FROM jq_stock_daily_post WHERE `date`=%s"
+    def get_daily_stks(self, dt, filter_paused, filter_st, domain, filter_new=250):
+        sql = "SELECT SQL_CACHE `code` FROM jq_stock_daily_post WHERE `date`=%s"
+        if filter_new is not None:
+            sql += " AND `code` IN (SELECT `code` FROM jq_start_end WHERE `start_date` <= '%s')" % (
+                tool.get_relative_day(dt, -filter_new))
         if filter_paused:
             sql += " AND `is_paused`=FALSE"
         if filter_st:
@@ -190,7 +192,7 @@ class SQLBasicData(BasicData):
         return self._rtn.loc[dt, stks]
 
     def get_daily_mkt_cap(self, dt):
-        sql = "SELECT `code`, `market_cap` FROM jq_valuation WHERE `date`=%s ORDER BY `market_cap`;"
+        sql = "SELECT SQL_CACHE `code`, `market_cap` FROM jq_valuation WHERE `date`=%s ORDER BY `market_cap`;"
         return pd.read_sql(sql, self._engine, params=(dt,), index_col=['code'])['market_cap']
 
     def get_stks_rtn_between(self, dt1, dt2, stks):
@@ -212,7 +214,7 @@ class SQLBasicData(BasicData):
 
     def get_ind_stk(self, dt, ind_type):
         self._cr.execute(
-            "SELECT `code`, `ind_code` FROM jq_stock_industry WHERE `ind_type`=%s AND `from_date`<=%s AND `to_date`>=%s AND `ind_code` IS NOT NULL;",
+            "SELECT SQL_CACHE `code`, `ind_code` FROM jq_stock_industry WHERE `ind_type`=%s AND `from_date`<=%s AND `to_date`>=%s AND `ind_code` IS NOT NULL;",
             (ind_type, dt, dt))
         r = dict()
         for code, ind_code in self._cr.fetchall():
@@ -278,11 +280,13 @@ class SQLBasicData(BasicData):
         assert len(tmp.index) == (i2 - i1 + 1)
 
         s1 = self.get_all_stk(dt)
-        s2 = self.get_daily_stks(dt, False, False, None)
+        s2 = self.get_daily_stks(dt, False, False, None, filter_new=None)
         assert len(s1) == len(s2)
 
-        assert len(self.get_index_stk(dt, 'SZ50')) == len(self.get_daily_stks(dt, False, False, 'SZ50'))
-        assert len(self.get_index_stk(dt, 'HS300+SZ50')) == len(self.get_daily_stks(dt, False, False, 'HS300+SZ50'))
+        assert len(self.get_index_stk(dt, 'SZ50')) == len(
+            self.get_daily_stks(dt, False, False, 'SZ50', filter_new=None))
+        assert len(self.get_index_stk(dt, 'HS300+SZ50')) == len(
+            self.get_daily_stks(dt, False, False, 'HS300+SZ50', filter_new=None))
 
         m = self.get_ind_stk(dt, 'zjw')
         print('zjw, key len: %d' % len(m.keys()))
