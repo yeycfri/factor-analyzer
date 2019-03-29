@@ -69,7 +69,7 @@ class MFAnalyzer(object):
 
         return df
 
-    def two_factor_backtest(self, f1, f2, type_, start=None, end=None, hold=1, benchmark='SZZS', logy=False,
+    def two_factor_backtest(self, f1, f2, type_, start=None, end=None, hold=1, benchmark='SZZS', logy=False, rtn=False,
                             filter_paused=True, filter_st=True, domain=None, fig=True, prt=True, stks_func=None):
         self.get_factor(f1['name'])
         self.get_factor(f2['name'])
@@ -110,14 +110,15 @@ class MFAnalyzer(object):
 
         if fig:
             tool.plot_net_value(df.rtn, brtn, benchmark, logy)
-        return df.rtn, brtn, AnRtn, Sharpe
+        if rtn:
+            return df.rtn, brtn, AnRtn, Sharpe
 
     def multi_two(self, ftest, fs, type_, start=None, end=None, hold=1, benchmark='SZZS', logy=False,
                   filter_paused=True, filter_st=True, domain=None, stks_func=None):
         f1, f2, r, b, a, s = None, None, None, None, None, None
         for v in fs:
-            r1, b1, a1, s1 = self.two_factor_backtest(ftest, v, type_, start, end, hold, benchmark, logy, filter_paused,
-                                                      filter_st, domain, fig=False, stks_func=stks_func)
+            r1, b1, a1, s1 = self.two_factor_backtest(ftest, v, type_, start, end, hold, benchmark, logy, True,
+                                                      filter_paused, filter_st, domain, False, stks_func)
             print("-----------------------------------------------------------------------------------------------")
             if a is None:
                 f1, f2, r, b, a, s = ftest, v, r1, b1, a1, s1
@@ -126,9 +127,8 @@ class MFAnalyzer(object):
                 f1, f2, r, b, a, s = ftest, v, r1, b1, a1, s1
         if type_ == 'sort_on_sort':
             for v in fs:
-                r1, b1, a1, s1 = self.two_factor_backtest(v, ftest, type_, start, end, hold, benchmark, logy,
-                                                          filter_paused, filter_st, domain, fig=False,
-                                                          stks_func=stks_func)
+                r1, b1, a1, s1 = self.two_factor_backtest(v, ftest, type_, start, end, hold, benchmark, logy, True,
+                                                          filter_paused, filter_st, domain, False, stks_func)
                 print("-----------------------------------------------------------------------------------------------")
                 if a1 > a:
                     f1, f2, r, b, a, s = v, ftest, r1, b1, a1, s1
@@ -148,10 +148,10 @@ class MFAnalyzer(object):
             for j in range(1, f2['deciles'] + 1):
                 f2['i_deciles'] = j
                 _, _, a12.iat[i - 1, j - 1], s12.iat[i - 1, j - 1] = \
-                    self.two_factor_backtest(f1, f2, 'sort_on_sort', start, end, hold, benchmark, False,
+                    self.two_factor_backtest(f1, f2, 'sort_on_sort', start, end, hold, benchmark, False, True,
                                              filter_paused, filter_st, domain, False, False, stks_func)
                 _, _, a21.iat[i - 1, j - 1], s21.iat[i - 1, j - 1] = \
-                    self.two_factor_backtest(f2, f1, 'sort_on_sort', start, end, hold, benchmark, False,
+                    self.two_factor_backtest(f2, f1, 'sort_on_sort', start, end, hold, benchmark, False, True,
                                              filter_paused, filter_st, domain, False, False, stks_func)
 
         # AnRtn 两张热力图
