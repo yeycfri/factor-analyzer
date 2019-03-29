@@ -118,7 +118,7 @@ class MFAnalyzer(object):
         f1, f2, r, b, a, s = None, None, None, None, None, None
         for v in fs:
             r1, b1, a1, s1 = self.two_factor_backtest(ftest, v, type_, start, end, hold, benchmark, logy, True,
-                                                      filter_paused, filter_st, domain, False, stks_func)
+                                                      filter_paused, filter_st, domain, False, True, stks_func)
             print("-----------------------------------------------------------------------------------------------")
             if a is None:
                 f1, f2, r, b, a, s = ftest, v, r1, b1, a1, s1
@@ -128,7 +128,7 @@ class MFAnalyzer(object):
         if type_ == 'sort_on_sort':
             for v in fs:
                 r1, b1, a1, s1 = self.two_factor_backtest(v, ftest, type_, start, end, hold, benchmark, logy, True,
-                                                          filter_paused, filter_st, domain, False, stks_func)
+                                                          filter_paused, filter_st, domain, False, True, stks_func)
                 print("-----------------------------------------------------------------------------------------------")
                 if a1 > a:
                     f1, f2, r, b, a, s = v, ftest, r1, b1, a1, s1
