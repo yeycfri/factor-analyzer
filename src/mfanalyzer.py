@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import prettytable
+import seaborn as sns
 from scipy import stats
 
 import src.tool as tool
@@ -69,7 +70,7 @@ class MFAnalyzer(object):
         return df
 
     def two_factor_backtest(self, f1, f2, type_, start=None, end=None, hold=1, benchmark='SZZS', logy=False,
-                            filter_paused=True, filter_st=True, domain=None, fig=True, stks_func=None):
+                            filter_paused=True, filter_st=True, domain=None, fig=True, prt=True, stks_func=None):
         self.get_factor(f1['name'])
         self.get_factor(f2['name'])
 
@@ -92,8 +93,6 @@ class MFAnalyzer(object):
 
         start, end = tool.smaller_date_period(*date_periods)
         brtn = brtn[start:end]
-        print('%s-%s-%s Backtest from %s to %s, 基准: %s, 选股: %s' % (
-            f1['name'], f2['name'], type_, start.date(), tool.get_trd_day_behind(end).date(), benchmark, domain))
 
         df = self._calc_deciles_rtn(f1, f2, type_, start, end, hold, filter_paused, filter_st, domain, stks_func)
         ToRtn, AnRtn, Sharpe, Alpha, Beta, Sortino, MaxDrawdown, from_, to_ = tool.calc_risk_indicator(df.rtn, brtn)
@@ -104,7 +103,10 @@ class MFAnalyzer(object):
         pt.add_row(['%.2f%%' % (ToRtn * 100), '%.2f%%' % (AnRtn * 100), '%.3f' % Sharpe, '%.3f' % Alpha, '%.3f' % Beta,
                     '%.3f' % Sortino, '%.2f%% (%s ~ %s)' % (MaxDrawdown * 100, from_.date(), to_.date()),
                     '%.3f' % df.turnover.mean(), '%.3f' % df.num.mean()])
-        print(pt)
+        if prt:
+            print('%s-%s-%s Backtest from %s to %s, 基准: %s, 选股: %s' % (
+                f1['name'], f2['name'], type_, start.date(), tool.get_trd_day_behind(end).date(), benchmark, domain))
+            print(pt)
 
         if fig:
             tool.plot_net_value(df.rtn, brtn, benchmark, logy)
@@ -133,8 +135,78 @@ class MFAnalyzer(object):
         print("Best is %s-%s-%s, AnnualRtn: %.2f%%, Sharpe: %.3f" % (f1['name'], f2['name'], type_, a * 100, s))
         tool.plot_net_value(r, b, benchmark, logy)
 
-    def double_sorts(self):
-        pass
+    def double_sorts(self, f1, f2, start=None, end=None, hold=1, benchmark='SZZS',
+                     filter_paused=True, filter_st=True, domain=None, stks_func=None):
+        g1 = ['%s%d' % (f1['name'], i) for i in range(1, f1['deciles'] + 1)]
+        g2 = ['%s%d' % (f2['name'], i) for i in range(1, f2['deciles'] + 1)]
+        a12 = pd.DataFrame(np.nan, index=g1, columns=g2)
+        s12 = pd.DataFrame(np.nan, index=g1, columns=g2)
+        a21 = pd.DataFrame(np.nan, index=g2, columns=g1)
+        s21 = pd.DataFrame(np.nan, index=g2, columns=g1)
+        for i in range(1, f1['deciles'] + 1):
+            f1['i_deciles'] = i
+            for j in range(1, f2['deciles'] + 1):
+                f2['i_deciles'] = j
+                _, _, a12.iat[i - 1, j - 1], s12.iat[i - 1, j - 1] = \
+                    self.two_factor_backtest(f1, f2, 'sort_on_sort', start, end, hold, benchmark, False,
+                                             filter_paused, filter_st, domain, False, False, stks_func)
+                _, _, a21.iat[i - 1, j - 1], s21.iat[i - 1, j - 1] = \
+                    self.two_factor_backtest(f2, f1, 'sort_on_sort', start, end, hold, benchmark, False,
+                                             filter_paused, filter_st, domain, False, False, stks_func)
+
+        # AnRtn 两张热力图
+        fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(16, 5))
+        sns.heatmap(a12, annot=True, fmt='.3f', ax=axes[0])
+        sns.heatmap(a21, annot=True, fmt='.3f', ax=axes[1])
+        axes[0].xaxis.set_ticks_position('top')
+        axes[1].xaxis.set_ticks_position('top')
+        axes[0].yaxis.set_tick_params(rotation=0)
+        axes[1].yaxis.set_tick_params(rotation=0)
+        axes[0].set_title('AnRtn: first sort %s then %s' % (f1['name'], f2['name']), fontsize=15)
+        axes[1].set_title('AnRtn: first sort %s then %s' % (f2['name'], f1['name']), fontsize=15)
+        fig.suptitle('AnnualRtn', fontsize=20)
+        plt.show()
+
+        # Shp 两张热力图
+        fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(16, 5))
+        sns.heatmap(s12, annot=True, fmt='.3f', ax=axes[0])
+        sns.heatmap(s21, annot=True, fmt='.3f', ax=axes[1])
+        axes[0].xaxis.set_ticks_position('top')
+        axes[1].xaxis.set_ticks_position('top')
+        axes[0].yaxis.set_tick_params(rotation=0)
+        axes[1].yaxis.set_tick_params(rotation=0)
+        axes[0].set_title('Sharpe: first sort %s then %s' % (f1['name'], f2['name']), fontsize=15)
+        axes[1].set_title('Sharpe: first sort %s then %s' % (f2['name'], f1['name']), fontsize=15)
+        fig.suptitle('Sharpe', fontsize=20)
+        plt.show()
+
+        # 在 f1 第一分组，用 f2 排序分组
+        fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(16, 5))
+        as12_2on1 = pd.DataFrame(index=a12.columns, columns=['AnnualRtn', 'Sharpe'])
+        as12_2on1['AnnualRtn'] = a12.loc['%s1' % f1['name']]
+        as12_2on1['Sharpe'] = s12.loc['%s1' % f1['name']]
+        as12_2on1.plot(kind='bar', y=['AnnualRtn', 'Sharpe'], ax=axes[0], grid=True, secondary_y=['Sharpe'], rot=0,
+                       title='%s1-%d on %s1' % (f2['name'], f2['deciles'], f1['name']))
+        as21_2on1 = pd.DataFrame(index=a21.columns, columns=['AnnualRtn', 'Sharpe'])
+        as21_2on1['AnnualRtn'] = a21.loc['%s1' % f2['name']]
+        as21_2on1['Sharpe'] = a21.loc['%s1' % f2['name']]
+        as21_2on1.plot(kind='bar', y=['AnnualRtn', 'Sharpe'], ax=axes[1], grid=True, secondary_y=['Sharpe'], rot=0,
+                       title='%s1-%d on %s1' % (f1['name'], f1['deciles'], f2['name']))
+        plt.show()
+
+        # 在 f1 排序后的各组，都用 f2 第一分组
+        fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(16, 5))
+        as12_1on2 = pd.DataFrame(index=a12.index, columns=['AnnualRtn', 'Sharpe'])
+        as12_1on2['AnnualRtn'] = a12['%s1' % f2['name']]
+        as12_1on2['Sharpe'] = s12['%s1' % f2['name']]
+        as12_1on2.plot(kind='bar', y=['AnnualRtn', 'Sharpe'], ax=axes[0], grid=True, secondary_y=['Sharpe'], rot=0,
+                       title='%s1-%d with %s1' % (f1['name'], f1['deciles'], f2['name']))
+        as21_1on2 = pd.DataFrame(index=a21.index, columns=['AnnualRtn', 'Sharpe'])
+        as21_1on2['AnnualRtn'] = a21['%s1' % f1['name']]
+        as21_1on2['Sharpe'] = a21['%s1' % f1['name']]
+        as21_1on2.plot(kind='bar', y=['AnnualRtn', 'Sharpe'], ax=axes[1], grid=True, secondary_y=['Sharpe'], rot=0,
+                       title='%s1-%d with %s1' % (f2['name'], f2['deciles'], f1['name']))
+        plt.show()
 
     def _calc_deciles_rtn(self, f1, f2, type_, start, end, interval=10,
                           filter_paused=True, filter_st=True, domain=None, stks_func=None):
