@@ -203,7 +203,7 @@ CREATE TABLE `jq_ind_info` (
             if stk in exists:
                 print(i, stk, "exists.")
                 continue
-            df = get_stk_ind_periods(stk, self.START, self.END, self.DTS, inds)
+            df = get_stk_ind_periods(stk, self.START, self.END, self.ALL_DTS, inds)
             if df is None:
                 print(i, stk, None)
                 continue
