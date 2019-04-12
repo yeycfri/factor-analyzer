@@ -304,6 +304,8 @@ class Analyzer(object):
         sns.heatmap(ic_mean, annot=True, fmt='.4f', ax=axes)
         axes.set_ylabel('delay', fontsize=18)
         axes.set_xlabel('hold', fontsize=18)
+        axes.yaxis.set_tick_params(rotation=0)
+        axes.invert_yaxis()
         axes.set_title('delay-hold IC mean heatmap', fontsize=18)
         plt.show()
 
